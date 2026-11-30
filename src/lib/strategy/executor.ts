@@ -4,6 +4,7 @@ import { getAdminSupabase } from '../supabase';
 import { getBrokerAdapter } from '../brokers';
 import { evaluatePrevDayBreakout, ActivePositionState, KeyLevels, BreakoutStrategyParams } from './prev_day_breakout';
 import { evaluatePhantomICTStrategy } from './phantom_ict';
+import { evaluateNyFvgTrendStrategy } from './ny_fvg_trend';
 import { 
   getRiskConfiguration, 
   evaluateDailyLossAndKillSwitch, 
@@ -261,7 +262,7 @@ export async function runTradingEngineCycle() {
     }
 
     // ------------------------------------------------------------------------
-    // 4. EVALUATE SETUP (Strategy B: Phantom SMC+ICT or Strategy C/A: 6 Setups)
+    // 4. EVALUATE SETUP (Strategy B: Phantom SMC+ICT | Strategy C: NY FVG Trend | Strategy A: 6 Setups)
     // ------------------------------------------------------------------------
     let evalRes;
     if (masterStrategy.name === 'Strategy B') {
@@ -274,6 +275,16 @@ export async function runTradingEngineCycle() {
           breakevenTriggerRR: 1.5,
           trailTriggerRR: 2.5,
           maxTradesPerDay: strategyParams.maxTradesPerDay || 3,
+        }
+      );
+    } else if (masterStrategy.name === 'Strategy C') {
+      evalRes = evaluateNyFvgTrendStrategy(
+        candles,
+        activePosState,
+        currentPrice,
+        {
+          riskRewardRatio: 3.0,
+          maxTradesPerDay: strategyParams.maxTradesPerDay || 5,
         }
       );
     } else {

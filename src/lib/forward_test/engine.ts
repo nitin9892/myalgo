@@ -1,6 +1,7 @@
 import { Candle } from '../brokers/types';
 import { fetchRealHistoricalCandles } from '../backtest/engine';
 import { evaluatePhantomICTStrategy } from '../strategy/phantom_ict';
+import { evaluateNyFvgTrendStrategy } from '../strategy/ny_fvg_trend';
 import { evaluatePrevDayBreakout, ActivePositionState, KeyLevels, BreakoutStrategyParams } from '../strategy/prev_day_breakout';
 import { calculateDynamicTrailingSL } from '../strategy/trailing';
 import { 
@@ -153,8 +154,19 @@ export async function runForwardTestCycle(userId?: string): Promise<ForwardTestS
             stopLoss = evalRes.stopLoss;
             takeProfit = evalRes.target;
           }
+        } else if (strategy === 'Strategy C') {
+          // Evaluate Strategy C (NY FVG Trend Bot Engine)
+          const windowCandles = candles.slice(-40);
+          const evalRes = evaluateNyFvgTrendStrategy(windowCandles, null, currentPrice, { riskRewardRatio: 3.0 });
+
+          if (evalRes.canEnterNewTrade && evalRes.signal && evalRes.stopLoss && evalRes.target) {
+            triggerSide = evalRes.signal;
+            setupName = evalRes.setupName || 'Strategy C: NY FVG Trend';
+            stopLoss = evalRes.stopLoss;
+            takeProfit = evalRes.target;
+          }
         } else {
-          // Evaluate Strategy C (6 Core Setups Daily Breakout)
+          // Strategy A / Fallback: 6 Core Setups Daily Breakout
           const highs = candles.slice(0, -12).map((c) => c.high);
           const lows = candles.slice(0, -12).map((c) => c.low);
           const closes = candles.slice(0, -12).map((c) => c.close);
@@ -388,8 +400,40 @@ export async function runOneDayRealtimeReplay(
               inTrade = true;
             }
           }
+        } else if (strategyName === 'Strategy C') {
+          // Strategy C: NY FVG Trend Bot Engine
+          const slice = dayCandles.slice(Math.max(0, i - 40), i + 1);
+          const evalRes = evaluateNyFvgTrendStrategy(slice, null, c.close, { riskRewardRatio: 3.0 });
+
+          if (evalRes.canEnterNewTrade && evalRes.signal && evalRes.stopLoss && evalRes.target) {
+            const slDistance = Math.abs(c.close - evalRes.stopLoss);
+            const slDistPct = slDistance / c.close;
+            if (slDistPct > 0) {
+              const riskAmount = state.wallet.balance * (riskPct / 100);
+              const targetNotional = riskAmount / slDistPct;
+              const qty = Math.max(0.001, Number((targetNotional / c.close).toFixed(4)));
+
+              activePos = {
+                id: `POS-${c.timestamp}-${sym}`,
+                symbol: sym,
+                strategy: strategyName,
+                setupName: evalRes.setupName || 'Strategy C: NY FVG Trend',
+                side: evalRes.signal,
+                quantity: qty,
+                entryPrice: c.close,
+                currentPrice: c.close,
+                stopLoss: evalRes.stopLoss,
+                initialStopLoss: evalRes.stopLoss,
+                takeProfit: evalRes.target,
+                unrealizedPnl: 0,
+                unrealizedPnlPct: 0,
+                entryTime: new Date(c.timestamp).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }),
+              };
+              inTrade = true;
+            }
+          }
         } else {
-          // Strategy C: 6 Setups
+          // Strategy A / Fallback: 6 Setups
           const pdh = Math.max(...dayCandles.slice(0, Math.max(1, i - 15)).map((x) => x.high));
           const pdl = Math.min(...dayCandles.slice(0, Math.max(1, i - 15)).map((x) => x.low));
 

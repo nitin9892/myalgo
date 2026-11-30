@@ -238,7 +238,7 @@ export default function BacktestingPage() {
               <div className="space-y-2">
                 {[
                   { id: 'Strategy B' as const, title: 'Strategy B: Phantom AI', desc: 'SMC + ICT Scalper (BOS • OB • FVG • 1:3.5 RR)' },
-                  { id: 'Strategy C' as const, title: 'Strategy C: Daily Breakout', desc: '6 Core Institutional Setups (PDH • PDL • 1:3 RR)' },
+                  { id: 'Strategy C' as const, title: 'Strategy C: NY FVG Trend Bot', desc: 'NY Killzone Fair Value Gaps with 20/50/200 EMA & ADX Trend (1:3 RR)' },
                   { id: 'Strategy A' as const, title: 'Strategy A: Trend Momentum', desc: 'VWAP & SuperTrend Momentum Follower' },
                 ].filter((s) => !allowedStrategies || allowedStrategies.includes(s.id)).map((s) => (
                   <button

@@ -596,7 +596,7 @@ export default function ForwardTestingPage() {
             <div className="space-y-2">
               {[
                 { id: 'Strategy B' as const, label: 'Strategy B: Phantom AI', tag: '⚡ SMC + ICT Scalper (BOS • OB • FVG • 1:3.5 RR)' },
-                { id: 'Strategy C' as const, label: 'Strategy C: Daily Breakout', tag: '🔥 6 Core Setups (PDH • PDL • PDC • 1:3 RR)' },
+                { id: 'Strategy C' as const, label: 'Strategy C: NY FVG Trend Bot', tag: '⚡ NY Killzone FVG • 20/50/200 EMA • ADX (1:3 RR)' },
                 { id: 'Strategy A' as const, label: 'Strategy A: Trend Momentum', tag: 'VWAP & SuperTrend Momentum Follower' },
               ].filter((st) => !allowedStrategies || allowedStrategies.includes(st.id)).map((st) => (
                 <button

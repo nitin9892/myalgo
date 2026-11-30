@@ -1006,9 +1006,9 @@ export default function DashboardPage() {
                 },
                 { 
                   id: 'Strategy C' as const, 
-                  title: '6-Setups Breakout', 
-                  tag: 'PDH / PDL Breakouts',
-                  desc: 'Previous Day High/Low sweeps & momentum (1:3 RR)' 
+                  title: 'NY FVG Trend Bot', 
+                  tag: 'NY Killzone • FVG • 3-EMA',
+                  desc: 'Fair Value Gaps, 20/50/200 EMA & ADX confluence (1:3 RR)' 
                 },
                 { 
                   id: 'Strategy A' as const, 

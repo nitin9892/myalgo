@@ -76,7 +76,7 @@ export function cleanUserId(userId?: string): string {
 
 export function calculateAutoLeverage(strategy: string, riskPct: number): { leverage: number; avgSlPct: number; reason: string } {
   let avgSlPct = 0.4; // 0.4% for Strategy B scalping
-  if (strategy === 'Strategy C') avgSlPct = 1.0; // 1.0% for daily breakout
+  if (strategy === 'Strategy C') avgSlPct = 0.6; // 0.6% for NY FVG Trend Bot
   if (strategy === 'Strategy A') avgSlPct = 1.2; // 1.2% for momentum
 
   const raw = Math.ceil(riskPct / avgSlPct);

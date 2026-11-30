@@ -831,7 +831,7 @@ export default function AdminPage() {
                   <div className="flex items-center gap-1.5 flex-wrap">
                     {[
                       { id: 'Strategy B' as const, label: 'Strategy B (Phantom AI)' },
-                      { id: 'Strategy C' as const, label: 'Strategy C (Breakout)' },
+                      { id: 'Strategy C' as const, label: 'Strategy C (NY FVG Trend)' },
                       { id: 'Strategy A' as const, label: 'Strategy A (Momentum)' },
                     ].map((st) => {
                       const isSel = allowedStrategies.includes(st.id);
@@ -1282,7 +1282,7 @@ export default function AdminPage() {
                     Real Market Data Backtesting Engine
                   </h2>
                   <p className="text-xs text-slate-400">
-                    Simulate Strategy C (6 Setups: PDH • PDL • PDC • 1:3 RR) on 100% real historical candles.
+                    Simulate Strategy C (NY FVG Trend Bot: Killzone • 3-EMA • ADX • 1:3 RR) on 100% real historical candles.
                   </p>
                 </div>
               </div>
@@ -1302,7 +1302,7 @@ export default function AdminPage() {
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                   {[
-                    { id: 'Strategy C' as const, label: 'Strategy C', desc: '🔥 6 Core Setups (PDH • PDL • PDC • 1:3 RR)' },
+                    { id: 'Strategy C' as const, label: 'Strategy C', desc: '⚡ NY FVG Trend Bot (Killzone • 20/50/200 EMA • ADX • 1:3 RR)' },
                     { id: 'Strategy B' as const, label: 'Strategy B', desc: '⚡ Phantom AI (SMC + ICT Scalper: BOS • OB • FVG • 1:4 RR)' },
                     { id: 'Strategy A' as const, label: 'Strategy A', desc: 'Slot A: Trend Momentum Breakout' },
                   ].map((st) => (
