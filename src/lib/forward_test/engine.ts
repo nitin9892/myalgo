@@ -241,16 +241,18 @@ export async function runForwardTestCycle(userId?: string): Promise<ForwardTestS
 }
 
 /**
- * Runs a fast, complete 1-Day (24-Hour) real-time replay across all selected instruments
+ * Runs a fast, complete multi-day (3, 7, 15, or 30 days) real-time replay across all selected instruments
  */
-export async function runOneDayRealtimeReplay(
+export async function runMultiDayRealtimeReplay(
   strategyName: 'Strategy C' | 'Strategy B' | 'Strategy A',
   selectedSymbols: string[],
   startingCapital: number = 10000,
   riskPct: number = 2,
   userId?: string,
-  overallRiskPct: number = 10
+  overallRiskPct: number = 10,
+  replayDays: number = 7
 ): Promise<ForwardTestState> {
+  const validDays = Math.min(30, Math.max(1, Number(replayDays) || 7));
   const autoLev = calculateAutoLeverage(strategyName, riskPct);
   const state: ForwardTestState = {
     wallet: {
@@ -276,14 +278,15 @@ export async function runOneDayRealtimeReplay(
 
   const maxLoss = (startingCapital * overallRiskPct) / 100;
 
-  // Run over past 24 hours (288 5-minute candles)
+  // Run over selected days (288 5-minute candles per day)
   for (const sym of selectedSymbols) {
     try {
-      const { candles } = await fetchRealHistoricalCandles(sym, '5m', 2);
+      const { candles } = await fetchRealHistoricalCandles(sym, '5m', Math.max(2, validDays));
       if (!candles || candles.length < 30) continue;
 
-      // Take the last 288 candles (exact 24 hours of 5m candles)
-      const dayCandles = candles.slice(-288);
+      // Take the last candles matching replayDays (288 candles per day)
+      const expectedCandles = validDays * 288;
+      const dayCandles = candles.length > expectedCandles ? candles.slice(-expectedCandles) : candles;
       let inTrade = false;
       let activePos: ForwardPosition | null = null;
 
@@ -507,12 +510,26 @@ export async function runOneDayRealtimeReplay(
         state.wallet.unrealizedPnl += activePos.unrealizedPnl;
       }
     } catch (err: any) {
-      console.warn(`1-day replay error for ${sym}:`, err.message);
+      console.warn(`Multi-day replay error (${validDays}d) for ${sym}:`, err.message);
     }
   }
 
   saveForwardTestState(state, userId);
   return state;
+}
+
+/**
+ * Compatibility alias for 1-day replay
+ */
+export async function runOneDayRealtimeReplay(
+  strategyName: 'Strategy C' | 'Strategy B' | 'Strategy A',
+  selectedSymbols: string[],
+  startingCapital: number = 10000,
+  riskPct: number = 2,
+  userId?: string,
+  overallRiskPct: number = 10
+): Promise<ForwardTestState> {
+  return runMultiDayRealtimeReplay(strategyName, selectedSymbols, startingCapital, riskPct, userId, overallRiskPct, 1);
 }
 
 /**

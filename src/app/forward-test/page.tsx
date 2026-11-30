@@ -113,6 +113,7 @@ export default function ForwardTestingPage() {
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
   const [replaying, setReplaying] = useState(false);
+  const [replayDays, setReplayDays] = useState<number>(7);
 
   // Configuration Form State (Default 10,000 Virtual Balance as requested)
   const [selectedStrategy, setSelectedStrategy] = useState<'Strategy B' | 'Strategy C' | 'Strategy A'>('Strategy B');
@@ -272,15 +273,16 @@ export default function ForwardTestingPage() {
     }
   };
 
-  // 1-Click Fast 24-Hour Real-Time Replay
-  const handleRun1DayReplay = async () => {
+  // 1-Click Multi-Day Real-Time Replay (3D, 7D, 15D, 30D)
+  const handleRunReplay = async (daysToRun: number = replayDays) => {
     setReplaying(true);
     try {
       const res = await fetch('/api/forward-test', {
         method: 'POST',
         headers: getAuthHeaders(),
         body: JSON.stringify({
-          action: 'RUN_1DAY_REPLAY',
+          action: 'RUN_REPLAY',
+          days: daysToRun,
           strategy: selectedStrategy,
           symbols: selectedSymbols,
           timeframe: selectedTimeframe,
@@ -294,9 +296,15 @@ export default function ForwardTestingPage() {
         setData(json.state);
         setStats(json.stats);
         await showAlert({
-          title: '24-Hour Real-Time Replay Complete',
-          message: `Simulated today's live market data across ${selectedSymbols.length} instruments.\nNet P&L: ₹${json.stats?.netRealizedPnl >= 0 ? '+' : ''}${json.stats?.netRealizedPnl} (${json.stats?.totalTrades} Trades executed)`,
+          title: `${daysToRun}-Day Real-Time Replay Complete`,
+          message: `Simulated past ${daysToRun} days of live market candle data across ${selectedSymbols.length} instruments.\nNet P&L: ₹${json.stats?.netRealizedPnl >= 0 ? '+' : ''}${json.stats?.netRealizedPnl} (${json.stats?.totalTrades} Trades executed)`,
           type: 'success',
+        });
+      } else {
+        await showAlert({
+          title: 'Replay Warning',
+          message: json.error || 'Failed to complete replay',
+          type: 'warning',
         });
       }
     } catch (err: any) {
@@ -309,6 +317,8 @@ export default function ForwardTestingPage() {
       setReplaying(false);
     }
   };
+
+  const handleRun1DayReplay = () => handleRunReplay(1);
 
   // Reset Virtual Wallet
   const handleResetWallet = async (amount: number = capitalInput) => {
@@ -444,6 +454,44 @@ export default function ForwardTestingPage() {
 
         {/* Primary Controls */}
         <div className="flex items-center gap-2.5 flex-wrap self-start sm:self-auto">
+          {/* Replay Duration Quick Pills */}
+          <div className="flex items-center p-1 bg-slate-900 border border-slate-800 rounded-xl shadow-inner">
+            <span className="text-[10px] text-slate-400 font-mono font-semibold px-2 hidden sm:inline">
+              Replay:
+            </span>
+            {[
+              { d: 3, label: '3D' },
+              { d: 7, label: '7D' },
+              { d: 15, label: '15D' },
+              { d: 30, label: '30D' },
+            ].map(({ d, label }) => (
+              <button
+                key={d}
+                type="button"
+                onClick={() => setReplayDays(d)}
+                className={`px-2.5 py-1 rounded-lg text-xs font-mono font-bold transition-all ${
+                  replayDays === d
+                    ? 'bg-cyan-500 text-slate-950 shadow-sm'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+                title={`Select ${d}-Day historical replay`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => handleRunReplay(replayDays)}
+            disabled={replaying}
+            className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-600 hover:from-blue-500 hover:to-cyan-500 text-white font-bold text-xs shadow-md transition-all active:scale-95 disabled:opacity-50"
+            title={`Simulate all real market candles of the past ${replayDays} days`}
+          >
+            {replaying ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Zap className="w-4 h-4 fill-white" />}
+            {replaying ? `Replaying ${replayDays}D...` : `⚡ Run ${replayDays}D Replay`}
+          </button>
+
           <button
             type="button"
             onClick={handleToggleRunning}
@@ -463,17 +511,6 @@ export default function ForwardTestingPage() {
                 <PlayCircle className="w-4 h-4" /> Start Live Algo
               </>
             )}
-          </button>
-
-          <button
-            type="button"
-            onClick={handleRun1DayReplay}
-            disabled={replaying}
-            className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-600 hover:from-blue-500 hover:to-cyan-500 text-white font-bold text-xs shadow-md transition-all active:scale-95 disabled:opacity-50"
-            title="Simulate all 288 real market candles of the past 24 hours"
-          >
-            {replaying ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Zap className="w-4 h-4 fill-white" />}
-            {replaying ? 'Replaying 24h...' : '⚡ Run 24h Replay'}
           </button>
 
           <button
@@ -571,6 +608,150 @@ export default function ForwardTestingPage() {
           <div className="text-[11px] text-slate-400 font-mono">
             {stats?.winningTrades || 0} Wins / {stats?.losingTrades || 0} Losses
           </div>
+        </div>
+      </div>
+
+      {/* HISTORICAL MARKET CANDLE REPLAY SIMULATOR (3D, 7D, 15D, 30D) */}
+      <div className="p-5 sm:p-6 rounded-2xl bg-gradient-to-br from-slate-900 via-slate-900 to-cyan-950/30 border border-slate-800 space-y-4 shadow-xl">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-3">
+          <div className="flex items-center gap-2.5">
+            <div className="p-2 rounded-xl bg-cyan-500/10 border border-cyan-500/20 text-cyan-400">
+              <Zap className="w-5 h-5 fill-cyan-400/20 text-cyan-400" />
+            </div>
+            <div>
+              <h2 className="text-base font-bold text-white flex items-center gap-2">
+                <span>Multi-Day Real-Time Replay Simulator</span>
+                <span className="text-[10px] px-2 py-0.5 rounded-md bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 font-mono font-bold">
+                  {replayDays} DAYS SELECTED
+                </span>
+              </h2>
+              <p className="text-xs text-slate-400">
+                Experience real historical candles from Delta Exchange / Binance feeds running through your virtual ₹{wallet.balance.toLocaleString('en-IN')} wallet with 100% realistic trailing SL.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => handleRunReplay(replayDays)}
+            disabled={replaying}
+            className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 via-cyan-600 to-emerald-600 hover:from-blue-500 hover:to-emerald-500 text-white font-bold text-xs shadow-lg shadow-cyan-500/20 transition-all active:scale-95 disabled:opacity-50 shrink-0"
+          >
+            {replaying ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Zap className="w-4 h-4 fill-white" />}
+            <span>{replaying ? `Replaying ${replayDays} Days...` : `⚡ Run ${replayDays} Days Replay`}</span>
+          </button>
+        </div>
+
+        {/* 4 Multi-Day Duration Replay Cards: 3 Days, 7 Days, 15 Days, 30 Days */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          {[
+            {
+              days: 3,
+              title: '3 Days Replay',
+              badge: 'Fast Test',
+              candles: '864 Candles (5m)',
+              description: 'Quick 72-hour momentum test & immediate market reaction check.',
+            },
+            {
+              days: 7,
+              title: '7 Days Replay',
+              badge: 'Popular • 1 Week',
+              candles: '2,016 Candles (5m)',
+              description: 'Full weekly market cycle capturing both trending expansions & liquidity sweeps.',
+              isRecommended: true,
+            },
+            {
+              days: 15,
+              title: '15 Days Replay',
+              badge: 'Fortnightly',
+              candles: '4,320 Candles (5m)',
+              description: 'Multi-week regime validation across ranging, breakout, and pullback phases.',
+            },
+            {
+              days: 30,
+              title: '30 Days Replay',
+              badge: 'Full Month Stress Test',
+              candles: '8,640 Candles (5m)',
+              description: 'Institutional 1-month stress test with cumulative drawdown protection.',
+            },
+          ].map((item) => {
+            const isSelected = replayDays === item.days;
+            return (
+              <div
+                key={item.days}
+                onClick={() => setReplayDays(item.days)}
+                className={`p-4 rounded-xl border text-left cursor-pointer transition-all relative flex flex-col justify-between gap-3 ${
+                  isSelected
+                    ? 'bg-cyan-500/15 border-cyan-500 shadow-md shadow-cyan-500/10'
+                    : 'bg-slate-950/70 border-slate-800 hover:border-slate-700 hover:bg-slate-900/60'
+                }`}
+              >
+                <div>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <span className="text-sm font-bold text-white flex items-center gap-1.5">
+                      {item.title}
+                      {isSelected && <Check className="w-4 h-4 text-cyan-400 stroke-[3]" />}
+                    </span>
+                    <span
+                      className={`text-[9px] px-2 py-0.5 rounded-full font-bold uppercase tracking-wider ${
+                        isSelected
+                          ? 'bg-cyan-500/30 text-cyan-300 border border-cyan-400/40'
+                          : item.isRecommended
+                          ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
+                          : 'bg-slate-800 text-slate-400'
+                      }`}
+                    >
+                      {item.badge}
+                    </span>
+                  </div>
+                  <div className="text-[11px] font-mono text-cyan-400 font-semibold mb-1">
+                    {item.candles}
+                  </div>
+                  <p className="text-[11px] text-slate-400 leading-relaxed">
+                    {item.description}
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setReplayDays(item.days);
+                    handleRunReplay(item.days);
+                  }}
+                  disabled={replaying}
+                  className={`w-full py-1.5 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
+                    isSelected
+                      ? 'bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-black'
+                      : 'bg-slate-900 hover:bg-slate-850 text-slate-300 border border-slate-800'
+                  }`}
+                >
+                  <Zap className="w-3.5 h-3.5" />
+                  <span>{replaying && isSelected ? 'Running...' : `Run ${item.days}D Replay`}</span>
+                </button>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Live Replay Parameters Status Strip */}
+        <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-slate-950/80 border border-slate-800 text-[11px] text-slate-400">
+          <div className="flex items-center gap-4 flex-wrap">
+            <span className="flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-cyan-400" />
+              <span>Target Strategy: <strong className="text-white">{selectedStrategy}</strong></span>
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-emerald-400" />
+              <span>Active Feeds: <strong className="text-white font-mono">{selectedSymbols.join(', ')}</strong></span>
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-amber-400" />
+              <span>Trailing SL: <strong className="text-amber-300 font-mono">+35% SL @ 100% Move</strong></span>
+            </span>
+          </div>
+          <span className="text-slate-500 font-mono">
+            Capital Protection: {overallRiskPct}% Drawdown Circuit
+          </span>
         </div>
       </div>
 
@@ -886,7 +1067,7 @@ export default function ForwardTestingPage() {
             <Coins className="w-8 h-8 text-slate-600 mx-auto" />
             <p className="text-xs text-slate-400 font-medium">No open simulated positions currently active.</p>
             <p className="text-[11px] text-slate-500">
-              The engine is scanning {selectedSymbols.join(', ')} for {selectedStrategy} triggers. You can also click <strong>⚡ Run 24h Replay</strong> above to experience today's trades instantly.
+              The engine is scanning {selectedSymbols.join(', ')} for {selectedStrategy} triggers. You can also click <strong>⚡ Run {replayDays}D Replay</strong> above to experience historical candle execution instantly.
             </p>
           </div>
         ) : (

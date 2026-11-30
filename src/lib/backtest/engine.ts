@@ -181,7 +181,7 @@ export async function fetchRealHistoricalCandles(
     try {
       const minutesPerCandle = timeframe === '5m' ? 5 : (timeframe === '15m' ? 15 : 60);
       const totalExpectedCandles = Math.floor((days * 24 * 60) / minutesPerCandle);
-      const chunksCount = Math.min(6, Math.max(1, Math.ceil(totalExpectedCandles / 900)));
+      const chunksCount = Math.min(12, Math.max(1, Math.ceil(totalExpectedCandles / 900)));
       const chunkDurationMs = Math.floor((now - startTime) / chunksCount);
       const allCandlesMap = new Map<number, Candle>();
 

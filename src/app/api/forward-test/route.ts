@@ -8,6 +8,7 @@ import {
 import { 
   runForwardTestCycle, 
   runOneDayRealtimeReplay, 
+  runMultiDayRealtimeReplay,
   squareOffForwardPosition 
 } from '@/lib/forward_test/engine';
 
@@ -97,6 +98,7 @@ export async function POST(request: Request) {
         break;
       }
 
+      case 'RUN_REPLAY':
       case 'RUN_1DAY_REPLAY': {
         const strategy = body.strategy || state.config.strategy || 'Strategy B';
         const symbols = body.symbols && Array.isArray(body.symbols) && body.symbols.length > 0
@@ -105,9 +107,10 @@ export async function POST(request: Request) {
         const capital = Math.max(100, Number(body.startingCapital || state.wallet.startingBalance || 10000));
         const riskPct = Math.min(10, Math.max(0.25, Number(body.perTradeRiskPct || state.config.perTradeRiskPct || 2)));
         const overallRiskPct = Math.min(50, Math.max(1, Number(body.overallRiskPct || state.config.overallRiskPct || 10)));
+        const days = Math.min(30, Math.max(1, Number(body.days || (action === 'RUN_1DAY_REPLAY' ? 1 : 7))));
         if (body.timeframe) state.config.timeframe = body.timeframe;
 
-        state = await runOneDayRealtimeReplay(strategy, symbols, capital, riskPct, userId, overallRiskPct);
+        state = await runMultiDayRealtimeReplay(strategy, symbols, capital, riskPct, userId, overallRiskPct, days);
         break;
       }
 

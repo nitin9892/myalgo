@@ -35,7 +35,6 @@ import {
   Sun,
   Moon,
   LogOut,
-  History,
   PlayCircle
 } from 'lucide-react';
 import Link from 'next/link';
@@ -753,13 +752,6 @@ export default function DashboardPage() {
               Fully autonomous multi-asset trading engine with institutional Smart Money Concepts (SMC), Liquidity Hunt detection, and automated risk allocation.
             </p>
             <div className="flex items-center gap-2 pt-1 flex-wrap">
-              <Link
-                href="/backtest"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 text-xs font-bold transition-all shadow-sm"
-              >
-                <History className="w-3.5 h-3.5 text-cyan-400" />
-                <span>Real Market Backtesting</span>
-              </Link>
               <Link
                 href="/forward-test"
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-xs font-bold transition-all shadow-sm"
