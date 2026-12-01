@@ -5,93 +5,249 @@ import { calculateDynamicTrailingSL } from './trailing';
 
 /**
  * ============================================================================
- * STRATEGY C: NY FVG TREND BOT (New York Killzone + FVG + 3-EMA + ADX Engine)
- * Directly ported from institutional cAlgo / cTrader Robot: NyFvgTrendBot
+ * STRATEGY C: NY FVG TREND BOT (cAlgo.Robots.NyFvgTrendBot)
+ * 1:1 TypeScript Port of the Official C# cTrader NyFvgTrendBot
  *
  * Core Architecture:
- * 1. Session Timing: NY Killzone Filter (08:30 - 11:00 AM NY Time / UTC-4)
- * 2. Strong Trend Filters: 20 EMA, 50 EMA, 200 EMA & ADX(14) >= 25
- * 3. 3-Candle Fair Value Gap (FVG) with ATR Displacement Impulse (1.2x ATR)
- * 4. Retest Entry (Edge or 50% Consequent Encroachment)
- * 5. Risk Management: Fixed 1:3 Risk:Reward Ratio + 35% Dynamic Trailing SL
+ * 1. Session & Timing (NY Killzone): 08:30 - 11:00 NY Time (UTC Offset = -4)
+ * 2. Strong Trend Filters ("Trending Hard"):
+ *    - 20 / 50 / 200 EMA Fan Alignment (Close > EMA20 > EMA50 > EMA200)
+ *    - ADX(14) >= 25.0 with +DI > -DI (Bullish) or -DI > +DI (Bearish)
+ *    - HTF Trend Filter (Minute5 / 5x Resampled: EMA20 vs EMA50)
+ * 3. Fair Value Gap (FVG) Strategy:
+ *    - 3-Candle FVG with Displacement Body >= 1.2 * EMA-ATR(14)
+ *    - Valid unmitigated/unexpired FVG queue (MaxBarsFvgValidity = 15)
+ *    - LimitOrderAtEdge / LimitOrderAtMidpointCE / MarketOrderOnRetest
+ *    - SL Anchor: FvgEdge / Candle1Extreme / DisplacementExtreme + SlBuffer
+ * 4. Risk & Trade Management:
+ *    - Fixed 1:3 Risk:Reward Ratio (TakeProfit = Entry +/- 3 * SL Distance)
+ *    - Max 5 Trades/Day, Max 3% Daily Loss Circuit Breaker
+ *    - Universal Dynamic Trailing SL (+35% SL trail at every +100% 1R move)
  * ============================================================================
  */
 
+export enum EntryTriggerType {
+  LimitOrderAtEdge = 0,
+  LimitOrderAtMidpointCE = 1,
+  MarketOrderOnRetest = 2,
+}
+
+export enum StopLossReference {
+  FvgEdge = 0,
+  Candle1Extreme = 1,
+  DisplacementExtreme = 2,
+}
+
 export interface ActiveFvgRecord {
+  id: number;
   type: 'BULLISH' | 'BEARISH';
-  startIndex: number;
-  formedTimestamp: number;
-  top: number;
-  bottom: number;
-  midpoint: number;
+  creationBarIndex: number;
+  creationTimestamp: number;
+  topPrice: number;
+  bottomPrice: number;
+  consequentEncroachment: number;
+  stopLossPrice: number;
+  entryPrice: number;
+  takeProfitPrice: number;
   candle1Extreme: number;
   displacementExtreme: number;
-  barsAlive: number;
-  mitigated: boolean;
 }
 
 export interface NyFvgTrendBotParams {
-  enableKillzoneFilter?: boolean;       // default: true
-  nyUtcOffsetHours?: number;           // default: -4 (NY EDT)
+  // 1. Session & Timing (NY Killzone)
+  enableKillzoneFilter?: boolean;      // default: true
+  nyUtcOffsetHours?: number;           // default: -4 (NY Summer EDT)
   killzoneStartHour?: number;          // default: 8
   killzoneStartMinute?: number;        // default: 30
   killzoneEndHour?: number;            // default: 11
   killzoneEndMinute?: number;          // default: 0
+  cancelOrdersAtSessionEnd?: boolean;  // default: true
+
+  // 2. Strong Trend Filters
   fastEmaPeriod?: number;              // default: 20
   mediumEmaPeriod?: number;            // default: 50
   slowEmaPeriod?: number;              // default: 200
   enableAdxFilter?: boolean;           // default: true
   adxPeriod?: number;                  // default: 14
   minAdxThreshold?: number;            // default: 25.0
-  entryMode?: 0 | 1 | 2;               // 0: LimitOrderAtEdge, 1: LimitOrderAtMidpointCE, 2: MarketOrderOnRetest
-  slReference?: 0 | 1 | 2;             // 0: FvgEdge, 1: Candle1Extreme, 2: DisplacementExtreme
+  enableHtfTrendFilter?: boolean;      // default: true
+  htfFastEmaPeriod?: number;           // default: 20
+  htfSlowEmaPeriod?: number;           // default: 50
+  htfCandles?: Candle[];               // optional pre-fetched HTF candles
+
+  // 3. Fair Value Gap (FVG) Strategy
+  entryMode?: EntryTriggerType | 0 | 1 | 2;       // default: LimitOrderAtEdge (0)
+  slReference?: StopLossReference | 0 | 1 | 2;    // default: FvgEdge (0)
   minFvgPips?: number;                 // default: 1.0
   displacementAtrMultiplier?: number;  // default: 1.2
   atrPeriod?: number;                  // default: 14
   maxBarsFvgValidity?: number;         // default: 15
   slBufferPips?: number;               // default: 1.5
-  riskRewardRatio?: number;            // default: 3.0 (Fixed 1:3 RR)
+
+  // 4. Risk & Trade Management
+  riskPercentage?: number;             // default: 1.0
+  riskRewardRatio?: number;            // default: 3.0
+  maxOpenPositions?: number;           // default: 1
+  maxDailyLossPercent?: number;        // default: 3.0
   maxTradesPerDay?: number;            // default: 5
-  maxDailyLossPercent?: number;        // default: 3.0%
 }
 
+const DEFAULT_PARAMS: Required<Omit<NyFvgTrendBotParams, 'htfCandles'>> = {
+  enableKillzoneFilter: true,
+  nyUtcOffsetHours: -4,
+  killzoneStartHour: 8,
+  killzoneStartMinute: 30,
+  killzoneEndHour: 11,
+  killzoneEndMinute: 0,
+  cancelOrdersAtSessionEnd: true,
+  fastEmaPeriod: 20,
+  mediumEmaPeriod: 50,
+  slowEmaPeriod: 200,
+  enableAdxFilter: true,
+  adxPeriod: 14,
+  minAdxThreshold: 25.0,
+  enableHtfTrendFilter: true,
+  htfFastEmaPeriod: 20,
+  htfSlowEmaPeriod: 50,
+  entryMode: EntryTriggerType.LimitOrderAtEdge,
+  slReference: StopLossReference.FvgEdge,
+  minFvgPips: 1.0,
+  displacementAtrMultiplier: 1.2,
+  atrPeriod: 14,
+  maxBarsFvgValidity: 15,
+  slBufferPips: 1.5,
+  riskPercentage: 1.0,
+  riskRewardRatio: 3.0,
+  maxOpenPositions: 1,
+  maxDailyLossPercent: 3.0,
+  maxTradesPerDay: 5,
+};
+
 /**
- * Checks if a candle timestamp falls inside the New York Killzone
- * Standard NY AM Killzone: 08:30 AM - 11:00 AM NY Time
+ * Translates UTC timestamp to New York time (timezone-independent using UTC accessors)
+ * and checks whether it falls inside the NY Killzone window (08:30 - 11:00).
  */
 export function isInsideNyKillzone(
-  timestamp: number,
+  serverTimeUtcMs: number,
   utcOffsetHours: number = -4,
   startHour: number = 8,
   startMinute: number = 30,
   endHour: number = 11,
   endMinute: number = 0
 ): boolean {
-  if (!timestamp) return true;
-  const d = new Date(timestamp);
-  // Convert to NY Time
-  const utcMillis = d.getTime() + d.getTimezoneOffset() * 60000;
-  const nyDate = new Date(utcMillis + utcOffsetHours * 3600000);
-  const minutes = nyDate.getHours() * 60 + nyDate.getMinutes();
+  if (!serverTimeUtcMs) return true;
+  const nyDate = new Date(serverTimeUtcMs + utcOffsetHours * 3600 * 1000);
+  const currentTotalMins = nyDate.getUTCHours() * 60 + nyDate.getUTCMinutes();
+  const startTotalMins = startHour * 60 + startMinute;
+  const endTotalMins = endHour * 60 + endMinute;
 
-  const startTotal = startHour * 60 + startMinute;
-  const endTotal = endHour * 60 + endMinute;
-
-  return minutes >= startTotal && minutes <= endTotal;
+  if (startTotalMins <= endTotalMins) {
+    return currentTotalMins >= startTotalMins && currentTotalMins <= endTotalMins;
+  }
+  return currentTotalMins >= startTotalMins || currentTotalMins <= endTotalMins;
 }
 
 /**
- * Helper to compute pip value depending on instrument scale
+ * Infers instrument PipSize equivalent across Crypto, Indices, Gold, and Forex.
  */
-function getPipScale(price: number): number {
-  if (price >= 1000) return 1.0;          // BTCUSD, NIFTY, BANKNIFTY
-  if (price >= 50) return 0.1;             // ETHUSD, SOLUSD, Equities
-  if (price >= 5) return 0.01;             // XRPUSD
-  return 0.0001;                           // Forex (EURUSD, etc.)
+export function getPipScale(price: number): number {
+  if (price >= 1000) return 1.0;   // BTCUSD, NAS100, US30, NIFTY
+  if (price >= 50) return 0.1;     // ETHUSD, SOLUSD, XAUUSD
+  if (price >= 5) return 0.01;     // XRPUSD, USDJPY
+  return 0.0001;                   // EURUSD, GBPUSD
 }
 
 /**
- * Main Evaluation Engine for Strategy C: NyFvgTrendBot
+ * Resamples base candles into HTF candles (default 5x bar grouping, e.g., 1m -> 5m).
+ */
+export function resampleToHtfCandles(candles: Candle[], targetMultiplier: number = 5): Candle[] {
+  if (candles.length < targetMultiplier) return [];
+
+  // Infer base timeframe in ms from median gap of last 10 bars
+  const sampleGaps: number[] = [];
+  for (let i = Math.max(1, candles.length - 10); i < candles.length; i++) {
+    const gap = candles[i].timestamp - candles[i - 1].timestamp;
+    if (gap > 0) sampleGaps.push(gap);
+  }
+  sampleGaps.sort((a, b) => a - b);
+  const baseTfMs = sampleGaps.length > 0 ? sampleGaps[Math.floor(sampleGaps.length / 2)] : 60_000;
+  const htfMs = baseTfMs * targetMultiplier;
+
+  const buckets = new Map<number, Candle>();
+  for (const c of candles) {
+    const bucketTs = Math.floor(c.timestamp / htfMs) * htfMs;
+    const existing = buckets.get(bucketTs);
+    if (!existing) {
+      buckets.set(bucketTs, {
+        timestamp: bucketTs,
+        open: c.open,
+        high: c.high,
+        low: c.low,
+        close: c.close,
+        volume: c.volume,
+      });
+    } else {
+      if (c.high > existing.high) existing.high = c.high;
+      if (c.low < existing.low) existing.low = c.low;
+      existing.close = c.close;
+      existing.volume += c.volume;
+    }
+  }
+
+  return Array.from(buckets.values()).sort((a, b) => a.timestamp - b.timestamp);
+}
+
+/**
+ * Evaluates C# IsTrendingHardBullish & IsTrendingHardBearish against precomputed indicator arrays.
+ */
+function checkStrongTrendAtIndex(
+  candles: Candle[],
+  idx: number,
+  emaFastArr: number[],
+  emaMedArr: number[],
+  emaSlowArr: number[],
+  adxArr: number[],
+  plusDiArr: number[],
+  minusDiArr: number[],
+  htfBullish: boolean,
+  htfBearish: boolean,
+  p: Required<Omit<NyFvgTrendBotParams, 'htfCandles'>>
+): { bullish: boolean; bearish: boolean; adx: number } {
+  const close = candles[idx].close;
+  const fastEma = emaFastArr[idx];
+  const medEma = emaMedArr[idx];
+  const slowEma = emaSlowArr[idx];
+  const adx = adxArr[idx];
+  const pDI = plusDiArr[idx];
+  const mDI = minusDiArr[idx];
+
+  const hasSlowEma = !isNaN(slowEma);
+  if (isNaN(fastEma) || isNaN(medEma)) {
+    return { bullish: false, bearish: false, adx: isNaN(adx) ? 0 : adx };
+  }
+
+  // 1. EMA Fan Alignment: Price > 20 EMA > 50 EMA > 200 EMA
+  const emaBullAligned = close > fastEma && fastEma > medEma && (!hasSlowEma || medEma > slowEma);
+  const emaBearAligned = close < fastEma && fastEma < medEma && (!hasSlowEma || medEma < slowEma);
+
+  // 2. ADX Strength Filter: ADX >= 25 & DI+/DI- directional dominance
+  const adxReady = !isNaN(adx) && !isNaN(pDI) && !isNaN(mDI);
+  const adxBull = !p.enableAdxFilter || (adxReady && adx >= p.minAdxThreshold && pDI > mDI);
+  const adxBear = !p.enableAdxFilter || (adxReady && adx >= p.minAdxThreshold && mDI > pDI);
+
+  // 3. HTF Filter
+  const htfBullOk = !p.enableHtfTrendFilter || htfBullish;
+  const htfBearOk = !p.enableHtfTrendFilter || htfBearish;
+
+  return {
+    bullish: emaBullAligned && adxBull && htfBullOk,
+    bearish: emaBearAligned && adxBear && htfBearOk,
+    adx: isNaN(adx) ? 0 : adx,
+  };
+}
+
+/**
+ * Main Evaluation Engine for Strategy C: NyFvgTrendBot (1:1 C# Logic)
  */
 export function evaluateNyFvgTrendStrategy(
   candles: Candle[],
@@ -99,45 +255,50 @@ export function evaluateNyFvgTrendStrategy(
   currentPrice: number,
   customParams: Partial<NyFvgTrendBotParams> = {}
 ): StrategyEvaluationResult {
-  const p: Required<NyFvgTrendBotParams> = {
-    enableKillzoneFilter: customParams.enableKillzoneFilter ?? false, // default loose filter for crypto/global
-    nyUtcOffsetHours: customParams.nyUtcOffsetHours ?? -4,
-    killzoneStartHour: customParams.killzoneStartHour ?? 8,
-    killzoneStartMinute: customParams.killzoneStartMinute ?? 30,
-    killzoneEndHour: customParams.killzoneEndHour ?? 11,
-    killzoneEndMinute: customParams.killzoneEndMinute ?? 0,
-    fastEmaPeriod: customParams.fastEmaPeriod ?? 20,
-    mediumEmaPeriod: customParams.mediumEmaPeriod ?? 50,
-    slowEmaPeriod: customParams.slowEmaPeriod ?? 200,
-    enableAdxFilter: customParams.enableAdxFilter ?? true,
-    adxPeriod: customParams.adxPeriod ?? 14,
-    minAdxThreshold: customParams.minAdxThreshold ?? 25.0,
-    entryMode: customParams.entryMode ?? 0,
-    slReference: customParams.slReference ?? 0,
-    minFvgPips: customParams.minFvgPips ?? 1.0,
-    displacementAtrMultiplier: customParams.displacementAtrMultiplier ?? 1.2,
-    atrPeriod: customParams.atrPeriod ?? 14,
-    maxBarsFvgValidity: customParams.maxBarsFvgValidity ?? 15,
-    slBufferPips: customParams.slBufferPips ?? 1.5,
-    riskRewardRatio: customParams.riskRewardRatio ?? 3.0,
-    maxTradesPerDay: customParams.maxTradesPerDay ?? 5,
-    maxDailyLossPercent: customParams.maxDailyLossPercent ?? 3.0,
+  const p: Required<Omit<NyFvgTrendBotParams, 'htfCandles'>> = {
+    enableKillzoneFilter: customParams.enableKillzoneFilter ?? DEFAULT_PARAMS.enableKillzoneFilter,
+    nyUtcOffsetHours: customParams.nyUtcOffsetHours ?? DEFAULT_PARAMS.nyUtcOffsetHours,
+    killzoneStartHour: customParams.killzoneStartHour ?? DEFAULT_PARAMS.killzoneStartHour,
+    killzoneStartMinute: customParams.killzoneStartMinute ?? DEFAULT_PARAMS.killzoneStartMinute,
+    killzoneEndHour: customParams.killzoneEndHour ?? DEFAULT_PARAMS.killzoneEndHour,
+    killzoneEndMinute: customParams.killzoneEndMinute ?? DEFAULT_PARAMS.killzoneEndMinute,
+    cancelOrdersAtSessionEnd: customParams.cancelOrdersAtSessionEnd ?? DEFAULT_PARAMS.cancelOrdersAtSessionEnd,
+    fastEmaPeriod: customParams.fastEmaPeriod ?? DEFAULT_PARAMS.fastEmaPeriod,
+    mediumEmaPeriod: customParams.mediumEmaPeriod ?? DEFAULT_PARAMS.mediumEmaPeriod,
+    slowEmaPeriod: customParams.slowEmaPeriod ?? DEFAULT_PARAMS.slowEmaPeriod,
+    enableAdxFilter: customParams.enableAdxFilter ?? DEFAULT_PARAMS.enableAdxFilter,
+    adxPeriod: customParams.adxPeriod ?? DEFAULT_PARAMS.adxPeriod,
+    minAdxThreshold: customParams.minAdxThreshold ?? DEFAULT_PARAMS.minAdxThreshold,
+    enableHtfTrendFilter: customParams.enableHtfTrendFilter ?? DEFAULT_PARAMS.enableHtfTrendFilter,
+    htfFastEmaPeriod: customParams.htfFastEmaPeriod ?? DEFAULT_PARAMS.htfFastEmaPeriod,
+    htfSlowEmaPeriod: customParams.htfSlowEmaPeriod ?? DEFAULT_PARAMS.htfSlowEmaPeriod,
+    entryMode: customParams.entryMode ?? DEFAULT_PARAMS.entryMode,
+    slReference: customParams.slReference ?? DEFAULT_PARAMS.slReference,
+    minFvgPips: customParams.minFvgPips ?? DEFAULT_PARAMS.minFvgPips,
+    displacementAtrMultiplier: customParams.displacementAtrMultiplier ?? DEFAULT_PARAMS.displacementAtrMultiplier,
+    atrPeriod: customParams.atrPeriod ?? DEFAULT_PARAMS.atrPeriod,
+    maxBarsFvgValidity: customParams.maxBarsFvgValidity ?? DEFAULT_PARAMS.maxBarsFvgValidity,
+    slBufferPips: customParams.slBufferPips ?? DEFAULT_PARAMS.slBufferPips,
+    riskPercentage: customParams.riskPercentage ?? DEFAULT_PARAMS.riskPercentage,
+    riskRewardRatio: customParams.riskRewardRatio ?? DEFAULT_PARAMS.riskRewardRatio,
+    maxOpenPositions: customParams.maxOpenPositions ?? DEFAULT_PARAMS.maxOpenPositions,
+    maxDailyLossPercent: customParams.maxDailyLossPercent ?? DEFAULT_PARAMS.maxDailyLossPercent,
+    maxTradesPerDay: customParams.maxTradesPerDay ?? DEFAULT_PARAMS.maxTradesPerDay,
   };
 
-  // Base validation: Need enough candles for EMA200, ATR14, ADX14
-  if (candles.length < 25) {
+  // Need enough candles for at least EMA50 + ADX14 (ideally 200+ for SlowEMA & HTF EMA50)
+  const minRequired = Math.max(p.mediumEmaPeriod + 5, p.adxPeriod * 2 + 2);
+  if (candles.length < minRequired) {
     return {
       canEnterNewTrade: false,
-      blockReason: `Need at least 25 candles for NY FVG Trend analysis (have ${candles.length})`,
+      blockReason: `Warmup in progress (${candles.length}/${minRequired} candles required for Strategy C)`,
       isForceSquareOff: false,
       signal: null,
     };
   }
 
-  const lastCandle = candles[candles.length - 1];
-  const pipScale = getPipScale(currentPrice);
-  const minFvgDistance = p.minFvgPips * pipScale;
-  const slBuffer = p.slBufferPips * pipScale;
+  const lastIdx = candles.length - 1;
+  const lastCandle = candles[lastIdx];
 
   // --------------------------------------------------------------------------
   // 1. MANAGE ACTIVE POSITION & TRAILING STOP
@@ -148,35 +309,24 @@ export function evaluateNyFvgTrendStrategy(
     const currentSl = activePosition.currentSlPrice;
     const target = activePosition.currentTargetPrice;
 
-    // Check Stop Loss Hit
     if ((isBuy && currentPrice <= currentSl) || (!isBuy && currentPrice >= currentSl)) {
       return {
         canEnterNewTrade: false,
         isForceSquareOff: false,
         signal: null,
-        exitSignal: {
-          shouldExit: true,
-          reason: 'SL_HIT',
-          exitPrice: currentSl,
-        },
+        exitSignal: { shouldExit: true, reason: 'SL_HIT', exitPrice: currentSl },
       };
     }
 
-    // Check Take Profit (1:3 Target) Hit
     if ((isBuy && currentPrice >= target) || (!isBuy && currentPrice <= target)) {
       return {
         canEnterNewTrade: false,
         isForceSquareOff: false,
         signal: null,
-        exitSignal: {
-          shouldExit: true,
-          reason: 'TARGET_HIT',
-          exitPrice: target,
-        },
+        exitSignal: { shouldExit: true, reason: 'TARGET_HIT', exitPrice: target },
       };
     }
 
-    // Dynamic 35% Trailing SL Engine
     const favorablePrice = activePosition.highestFavorablePoints
       ? (isBuy ? entry + activePosition.highestFavorablePoints : entry - activePosition.highestFavorablePoints)
       : currentPrice;
@@ -205,7 +355,7 @@ export function evaluateNyFvgTrendStrategy(
   }
 
   // --------------------------------------------------------------------------
-  // 2. SESSION TIMING (NY KILLZONE FILTER)
+  // 2. SESSION TIMING (NY KILLZONE: 08:30 - 11:00 NY Time, UTC-4)
   // --------------------------------------------------------------------------
   if (p.enableKillzoneFilter) {
     const insideKillzone = isInsideNyKillzone(
@@ -219,7 +369,7 @@ export function evaluateNyFvgTrendStrategy(
     if (!insideKillzone) {
       return {
         canEnterNewTrade: false,
-        blockReason: 'Outside NY AM Killzone (08:30 - 11:00 NY Time)',
+        blockReason: 'Outside NY AM Killzone (08:30 - 11:00 NY / 18:00 - 20:30 IST)',
         isForceSquareOff: false,
         signal: null,
       };
@@ -227,131 +377,175 @@ export function evaluateNyFvgTrendStrategy(
   }
 
   // --------------------------------------------------------------------------
-  // 3. INDICATOR CALCULATIONS: 20/50/200 EMA + ATR(14) + ADX(14)
+  // 3. INDICATORS: 20/50/200 EMA, Exponential ATR(14), ADX(14), HTF 20/50 EMA
   // --------------------------------------------------------------------------
   const closes = candles.map((c) => c.close);
-  const ema20Arr = calculateEMA(closes, Math.min(p.fastEmaPeriod, closes.length - 1));
-  const ema50Arr = calculateEMA(closes, Math.min(p.mediumEmaPeriod, closes.length - 1));
-  const ema200Arr = calculateEMA(closes, Math.min(p.slowEmaPeriod, closes.length - 1));
+  const emaFastArr = calculateEMA(closes, p.fastEmaPeriod);
+  const emaMedArr = calculateEMA(closes, p.mediumEmaPeriod);
+  const emaSlowArr = calculateEMA(closes, p.slowEmaPeriod);
+  const atrArr = calculateATR(candles, p.atrPeriod, 'ema');
+  const adxData = p.enableAdxFilter
+    ? calculateADX(candles, p.adxPeriod)
+    : { adx: candles.map(() => 30), plusDI: candles.map(() => 25), minusDI: candles.map(() => 25) };
 
-  const ema20 = ema20Arr[ema20Arr.length - 1];
-  const ema50 = ema50Arr[ema50Arr.length - 1];
-  const ema200 = ema200Arr[ema200Arr.length - 1];
+  // HTF Trend Filter (Minute5 when on 1m, or 5x resampled timeframe)
+  let htfBullish = true;
+  let htfBearish = true;
+  if (p.enableHtfTrendFilter) {
+    const htfBars = customParams.htfCandles && customParams.htfCandles.length > p.htfSlowEmaPeriod
+      ? customParams.htfCandles
+      : resampleToHtfCandles(candles, 5);
 
-  const atrArr = calculateATR(candles, p.atrPeriod);
-  const latestAtr = atrArr[atrArr.length - 1] || (lastCandle.high - lastCandle.low);
+    if (htfBars.length > p.htfSlowEmaPeriod) {
+      const htfCloses = htfBars.map((b) => b.close);
+      const htfFastArr = calculateEMA(htfCloses, p.htfFastEmaPeriod);
+      const htfSlowArr = calculateEMA(htfCloses, p.htfSlowEmaPeriod);
+      const hLast = htfBars.length - 1;
+      const hClose = htfCloses[hLast];
+      const hFast = htfFastArr[hLast];
+      const hSlow = htfSlowArr[hLast];
 
-  let adxValue = 30; // default passing if short history
-  let pDI = 25;
-  let mDI = 15;
-  if (p.enableAdxFilter && candles.length >= p.adxPeriod * 2) {
-    const adxData = calculateADX(candles, p.adxPeriod);
-    adxValue = adxData.adx[adxData.adx.length - 1] || 30;
-    pDI = adxData.plusDI[adxData.plusDI.length - 1] || 25;
-    mDI = adxData.minusDI[adxData.minusDI.length - 1] || 15;
+      htfBullish = !isNaN(hFast) && !isNaN(hSlow) && hClose > hFast && hFast > hSlow;
+      htfBearish = !isNaN(hFast) && !isNaN(hSlow) && hClose < hFast && hFast < hSlow;
+    } else if (htfBars.length > p.htfFastEmaPeriod) {
+      // Partial warmup fallback when fewer than 50 HTF bars exist
+      const htfCloses = htfBars.map((b) => b.close);
+      const htfFastArr = calculateEMA(htfCloses, p.htfFastEmaPeriod);
+      const hLast = htfBars.length - 1;
+      htfBullish = htfCloses[hLast] > htfFastArr[hLast];
+      htfBearish = htfCloses[hLast] < htfFastArr[hLast];
+    }
   }
 
-  // Strong Trend Verification:
-  // Bullish: EMA20 > EMA50, and Price > EMA50 (or > EMA200 if available)
-  const isBullishTrend =
-    !isNaN(ema20) &&
-    !isNaN(ema50) &&
-    ema20 > ema50 &&
-    currentPrice > ema50 &&
-    (isNaN(ema200) || currentPrice > ema200) &&
-    (!p.enableAdxFilter || (adxValue >= p.minAdxThreshold && pDI >= mDI));
+  const currentTrend = checkStrongTrendAtIndex(
+    candles,
+    lastIdx,
+    emaFastArr,
+    emaMedArr,
+    emaSlowArr,
+    adxData.adx,
+    adxData.plusDI,
+    adxData.minusDI,
+    htfBullish,
+    htfBearish,
+    p
+  );
 
-  // Bearish: EMA20 < EMA50, and Price < EMA50 (or < EMA200 if available)
-  const isBearishTrend =
-    !isNaN(ema20) &&
-    !isNaN(ema50) &&
-    ema20 < ema50 &&
-    currentPrice < ema50 &&
-    (isNaN(ema200) || currentPrice < ema200) &&
-    (!p.enableAdxFilter || (adxValue >= p.minAdxThreshold && mDI >= pDI));
-
-  if (!isBullishTrend && !isBearishTrend) {
+  if (!currentTrend.bullish && !currentTrend.bearish) {
+    const e20 = emaFastArr[lastIdx];
+    const e50 = emaMedArr[lastIdx];
     return {
       canEnterNewTrade: false,
-      blockReason: `Trend alignment not met. EMA20: ${ema20.toFixed(2)} | EMA50: ${ema50.toFixed(2)} | ADX: ${adxValue.toFixed(1)}`,
+      blockReason: `Trend filter inactive (EMA20: ${isNaN(e20) ? 'N/A' : e20.toFixed(2)}, EMA50: ${isNaN(e50) ? 'N/A' : e50.toFixed(2)}, ADX: ${currentTrend.adx.toFixed(1)}, HTF: ${htfBullish ? 'BULL' : htfBearish ? 'BEAR' : 'NEUTRAL'})`,
       isForceSquareOff: false,
       signal: null,
     };
   }
 
   // --------------------------------------------------------------------------
-  // 4. SCAN RECENT CANDLES FOR VALID UNMITIGATED FAIR VALUE GAPS (FVGs)
+  // 4. DETECT & VALIDATE ACTIVE FVGs IN LOOKBACK WINDOW (MaxBarsFvgValidity = 15)
   // --------------------------------------------------------------------------
-  const searchLookback = Math.min(candles.length - 2, p.maxBarsFvgValidity + 2);
+  const pipScale = getPipScale(currentPrice);
+  const minGapPrice = p.minFvgPips * pipScale;
+  const slBuffer = p.slBufferPips * pipScale;
+  const startScanIdx = Math.max(2, lastIdx - p.maxBarsFvgValidity);
+
   const activeFvgs: ActiveFvgRecord[] = [];
+  let fvgIdCounter = 0;
 
-  for (let i = candles.length - searchLookback; i < candles.length - 1; i++) {
-    if (i < 2) continue;
-
+  // Scan completed FVG formations (c1 = candles[i-2], c2 = candles[i-1], c3 = candles[i])
+  // Note: FVG must already be formed BEFORE the current bar (i < lastIdx) so limit/retest triggers on subsequent bar!
+  for (let i = startScanIdx; i < lastIdx; i++) {
     const c1 = candles[i - 2];
-    const c2 = candles[i - 1]; // Displacement candle
+    const c2 = candles[i - 1];
     const c3 = candles[i];
-    const c2Atr = atrArr[i - 1] || latestAtr;
 
-    // Displacement Check: Candle 2 range must exceed displacementAtrMultiplier * ATR
-    const c2Range = c2.high - c2.low;
-    const isDisplacement = c2Range >= p.displacementAtrMultiplier * c2Atr;
-    if (!isDisplacement) continue;
+    // C# exact check: c2Body = Math.Abs(close2 - open2) >= ATR * DisplacementAtrMultiplier
+    const c2Body = Math.abs(c2.close - c2.open);
+    const currentAtr = atrArr[i] || atrArr[lastIdx] || (c2.high - c2.low);
+    if (c2Body < currentAtr * p.displacementAtrMultiplier) continue;
 
-    // Check Bullish FVG: c3.low > c1.high
-    if (c3.low > c1.high && c2.close > c2.open) {
-      const gap = c3.low - c1.high;
-      if (gap >= minFvgDistance) {
-        // Check mitigation by intermediate candles
-        let mitigated = false;
-        for (let k = i + 1; k < candles.length - 1; k++) {
-          if (candles[k].low <= c1.high) {
-            mitigated = true;
+    // --- BULLISH FVG: c3.low > c1.high ---
+    if (c3.low > c1.high && (c3.low - c1.high) >= minGapPrice && currentTrend.bullish) {
+      const gapTop = c3.low;
+      const gapBottom = c1.high;
+      const entryTarget = p.entryMode === EntryTriggerType.LimitOrderAtMidpointCE
+        ? (gapTop + gapBottom) / 2.0
+        : gapTop;
+
+      let slPrice = gapBottom - slBuffer;
+      if (p.slReference === StopLossReference.Candle1Extreme) slPrice = c1.low - slBuffer;
+      if (p.slReference === StopLossReference.DisplacementExtreme) slPrice = c2.low - slBuffer;
+
+      const slDistance = entryTarget - slPrice;
+      if (slDistance > 0) {
+        // Lifecycle check on intermediate completed bars k in [i+1 .. lastIdx-1]
+        let isValid = true;
+        for (let k = i + 1; k < lastIdx; k++) {
+          // Invalidated if closed below FVG bottom, or already filled by prior retest
+          if (candles[k].close < gapBottom || candles[k].low <= entryTarget) {
+            isValid = false;
             break;
           }
         }
 
-        if (!mitigated) {
+        if (isValid) {
+          fvgIdCounter++;
           activeFvgs.push({
+            id: fvgIdCounter,
             type: 'BULLISH',
-            startIndex: i - 1,
-            formedTimestamp: c2.timestamp,
-            top: c3.low,
-            bottom: c1.high,
-            midpoint: (c3.low + c1.high) / 2,
+            creationBarIndex: i,
+            creationTimestamp: c3.timestamp,
+            topPrice: gapTop,
+            bottomPrice: gapBottom,
+            consequentEncroachment: (gapTop + gapBottom) / 2.0,
+            stopLossPrice: slPrice,
+            entryPrice: entryTarget,
+            takeProfitPrice: entryTarget + slDistance * p.riskRewardRatio,
             candle1Extreme: c1.low,
             displacementExtreme: c2.low,
-            barsAlive: candles.length - 1 - (i - 1),
-            mitigated: false,
           });
         }
       }
     }
 
-    // Check Bearish FVG: c3.high < c1.low
-    if (c3.high < c1.low && c2.close < c2.open) {
-      const gap = c1.low - c3.high;
-      if (gap >= minFvgDistance) {
-        let mitigated = false;
-        for (let k = i + 1; k < candles.length - 1; k++) {
-          if (candles[k].high >= c1.low) {
-            mitigated = true;
+    // --- BEARISH FVG: c3.high < c1.low ---
+    if (c3.high < c1.low && (c1.low - c3.high) >= minGapPrice && currentTrend.bearish) {
+      const gapTop = c1.low;
+      const gapBottom = c3.high;
+      const entryTarget = p.entryMode === EntryTriggerType.LimitOrderAtMidpointCE
+        ? (gapTop + gapBottom) / 2.0
+        : gapBottom;
+
+      let slPrice = gapTop + slBuffer;
+      if (p.slReference === StopLossReference.Candle1Extreme) slPrice = c1.high + slBuffer;
+      if (p.slReference === StopLossReference.DisplacementExtreme) slPrice = c2.high + slBuffer;
+
+      const slDistance = slPrice - entryTarget;
+      if (slDistance > 0) {
+        let isValid = true;
+        for (let k = i + 1; k < lastIdx; k++) {
+          if (candles[k].close > gapTop || candles[k].high >= entryTarget) {
+            isValid = false;
             break;
           }
         }
 
-        if (!mitigated) {
+        if (isValid) {
+          fvgIdCounter++;
           activeFvgs.push({
+            id: fvgIdCounter,
             type: 'BEARISH',
-            startIndex: i - 1,
-            formedTimestamp: c2.timestamp,
-            top: c1.low,
-            bottom: c3.high,
-            midpoint: (c1.low + c3.high) / 2,
+            creationBarIndex: i,
+            creationTimestamp: c3.timestamp,
+            topPrice: gapTop,
+            bottomPrice: gapBottom,
+            consequentEncroachment: (gapTop + gapBottom) / 2.0,
+            stopLossPrice: slPrice,
+            entryPrice: entryTarget,
+            takeProfitPrice: entryTarget - slDistance * p.riskRewardRatio,
             candle1Extreme: c1.high,
             displacementExtreme: c2.high,
-            barsAlive: candles.length - 1 - (i - 1),
-            mitigated: false,
           });
         }
       }
@@ -359,84 +553,79 @@ export function evaluateNyFvgTrendStrategy(
   }
 
   // --------------------------------------------------------------------------
-  // 5. EVALUATE RETEST ENTRY SIGNAL
+  // 5. EVALUATE ENTRY EXECUTION ON MOST RECENT ACTIVE FVG
   // --------------------------------------------------------------------------
-  // Filter FVGs matching active trend
   const matchingFvgs = activeFvgs.filter(
-    (f) => (isBullishTrend && f.type === 'BULLISH') || (isBearishTrend && f.type === 'BEARISH')
+    (f) => (currentTrend.bullish && f.type === 'BULLISH') || (currentTrend.bearish && f.type === 'BEARISH')
   );
 
   if (matchingFvgs.length === 0) {
     return {
       canEnterNewTrade: false,
-      blockReason: `Trend active (${isBullishTrend ? 'BULLISH' : 'BEARISH'}), awaiting fresh Displacement FVG formation`,
+      blockReason: `Trending Hard (${currentTrend.bullish ? 'BULLISH' : 'BEARISH'} | ADX ${currentTrend.adx.toFixed(1)}), scanning for 1.2x ATR FVG`,
       isForceSquareOff: false,
       signal: null,
     };
   }
 
-  // Take the most recent valid FVG
-  const targetFvg = matchingFvgs[matchingFvgs.length - 1];
+  // OrderByDescending(f => f.Id) per C# EvaluateEntries()
+  const fvg = matchingFvgs[matchingFvgs.length - 1];
 
-  // BULLISH ENTRY: Price tests inside or below top of bullish FVG
-  if (targetFvg.type === 'BULLISH') {
-    const isRetesting = lastCandle.low <= targetFvg.top && lastCandle.close >= targetFvg.bottom;
-    if (isRetesting) {
-      const entryPrice = p.entryMode === 1 ? targetFvg.midpoint : Math.min(currentPrice, targetFvg.top);
+  if (fvg.type === 'BULLISH') {
+    const hitLimit =
+      p.entryMode === EntryTriggerType.MarketOrderOnRetest
+        ? lastCandle.low <= fvg.topPrice && lastCandle.high >= fvg.bottomPrice && currentPrice >= fvg.bottomPrice
+        : lastCandle.low <= fvg.entryPrice && lastCandle.close >= fvg.bottomPrice;
 
-      let stopLoss = targetFvg.bottom - slBuffer;
-      if (p.slReference === 1) stopLoss = targetFvg.candle1Extreme - slBuffer;
-      if (p.slReference === 2) stopLoss = targetFvg.displacementExtreme - slBuffer;
-
-      const riskPoints = entryPrice - stopLoss;
+    if (hitLimit) {
+      const execEntry =
+        p.entryMode === EntryTriggerType.MarketOrderOnRetest ? currentPrice : fvg.entryPrice;
+      const riskPoints = execEntry - fvg.stopLossPrice;
       if (riskPoints > 0) {
-        const targetPrice = entryPrice + p.riskRewardRatio * riskPoints;
-
+        const tpPrice = execEntry + riskPoints * p.riskRewardRatio;
         return {
           canEnterNewTrade: true,
           isForceSquareOff: false,
           signal: 'BUY',
           setupNumber: 3,
-          setupName: 'Strategy C: NY FVG Trend (BUY)',
+          setupName: 'Strategy C: NY FVG Trend Bot (BUY)',
           riskReward: `1:${p.riskRewardRatio}`,
-          entryPrice: Number(entryPrice.toFixed(2)),
-          stopLoss: Number(stopLoss.toFixed(2)),
-          target: Number(targetPrice.toFixed(2)),
-          slPoints: Number(riskPoints.toFixed(2)),
-          targetPoints: Number((p.riskRewardRatio * riskPoints).toFixed(2)),
-          signalReason: `Bullish FVG Retest @ [${targetFvg.bottom.toFixed(2)} - ${targetFvg.top.toFixed(2)}] confirmed with 20/50 EMA Trend & ADX ${adxValue.toFixed(1)}`,
+          entryPrice: Number(execEntry.toFixed(4)),
+          stopLoss: Number(fvg.stopLossPrice.toFixed(4)),
+          target: Number(tpPrice.toFixed(4)),
+          slPoints: Number(riskPoints.toFixed(4)),
+          targetPoints: Number((riskPoints * p.riskRewardRatio).toFixed(4)),
+          signalReason: `NY FVG Bullish Retest [${fvg.bottomPrice.toFixed(2)}-${fvg.topPrice.toFixed(2)}] | 20/50/200 EMA Stacked | ADX ${currentTrend.adx.toFixed(1)}`,
         };
       }
     }
   }
 
-  // BEARISH ENTRY: Price tests inside or above bottom of bearish FVG
-  if (targetFvg.type === 'BEARISH') {
-    const isRetesting = lastCandle.high >= targetFvg.bottom && lastCandle.close <= targetFvg.top;
-    if (isRetesting) {
-      const entryPrice = p.entryMode === 1 ? targetFvg.midpoint : Math.max(currentPrice, targetFvg.bottom);
+  if (fvg.type === 'BEARISH') {
+    const hitLimit =
+      p.entryMode === EntryTriggerType.MarketOrderOnRetest
+        ? lastCandle.high >= fvg.bottomPrice && lastCandle.low <= fvg.topPrice && currentPrice <= fvg.topPrice
+        : lastCandle.high >= fvg.entryPrice && lastCandle.close <= fvg.topPrice;
 
-      let stopLoss = targetFvg.top + slBuffer;
-      if (p.slReference === 1) stopLoss = targetFvg.candle1Extreme + slBuffer;
-      if (p.slReference === 2) stopLoss = targetFvg.displacementExtreme + slBuffer;
-
-      const riskPoints = stopLoss - entryPrice;
+    if (hitLimit) {
+      const execEntry =
+        p.entryMode === EntryTriggerType.MarketOrderOnRetest ? currentPrice : fvg.entryPrice;
+      const riskPoints = fvg.stopLossPrice - execEntry;
       if (riskPoints > 0) {
-        const targetPrice = entryPrice - p.riskRewardRatio * riskPoints;
-
+        const tpPrice = execEntry - riskPoints * p.riskRewardRatio;
         return {
           canEnterNewTrade: true,
           isForceSquareOff: false,
           signal: 'SELL',
           setupNumber: 3,
-          setupName: 'Strategy C: NY FVG Trend (SELL)',
+          setupName: 'Strategy C: NY FVG Trend Bot (SELL)',
           riskReward: `1:${p.riskRewardRatio}`,
-          entryPrice: Number(entryPrice.toFixed(2)),
-          stopLoss: Number(stopLoss.toFixed(2)),
-          target: Number(targetPrice.toFixed(2)),
-          slPoints: Number(riskPoints.toFixed(2)),
-          targetPoints: Number((p.riskRewardRatio * riskPoints).toFixed(2)),
-          signalReason: `Bearish FVG Retest @ [${targetFvg.bottom.toFixed(2)} - ${targetFvg.top.toFixed(2)}] confirmed with 20/50 EMA Trend & ADX ${adxValue.toFixed(1)}`,
+          entryPrice: Number(execEntry.toFixed(4)),
+          stopLoss: Number(fvg.stopLossPrice.toFixed(4)),
+          target: Number(tpPrice.toFixed(4)),
+          slPoints: Number(riskPoints.toFixed(4)),
+          targetPoints: Number((riskPoints * p.riskRewardRatio).toFixed(4)),
+          signalReason: `NY FVG Bearish Retest [${fvg.bottomPrice.toFixed(2)}-${fvg.topPrice.toFixed(2)}] | 20/50/200 EMA Stacked | ADX ${currentTrend.adx.toFixed(1)}`,
         };
       }
     }
@@ -444,7 +633,7 @@ export function evaluateNyFvgTrendStrategy(
 
   return {
     canEnterNewTrade: false,
-    blockReason: `Valid ${targetFvg.type} FVG active @ [${targetFvg.bottom.toFixed(2)} - ${targetFvg.top.toFixed(2)}]. Waiting for price retest touch`,
+    blockReason: `Active ${fvg.type} FVG @ [${fvg.bottomPrice.toFixed(2)} - ${fvg.topPrice.toFixed(2)}] | Resting Limit @ ${fvg.entryPrice.toFixed(2)}`,
     isForceSquareOff: false,
     signal: null,
   };

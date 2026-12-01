@@ -113,7 +113,7 @@ export default function AdminPage() {
   // Real Market Backtest State (Admin Exclusive)
   const [btStrategy, setBtStrategy] = useState<'Strategy A' | 'Strategy B' | 'Strategy C'>('Strategy C');
   const [btSymbol, setBtSymbol] = useState('BTCUSD');
-  const [btTimeframe, setBtTimeframe] = useState<'5m' | '15m' | '1h'>('5m');
+  const [btTimeframe, setBtTimeframe] = useState<'1m' | '5m' | '15m' | '1h'>('1m');
   const [btDays, setBtDays] = useState(7);
   const [btCapital, setBtCapital] = useState(100000);
   const [btRiskPct, setBtRiskPct] = useState(5);
@@ -1332,8 +1332,9 @@ export default function AdminPage() {
                   <span className="w-5 h-5 rounded-full bg-cyan-500/20 text-cyan-400 border border-cyan-500/30 flex items-center justify-center text-[10px] font-bold">2</span>
                   <label className="text-xs font-bold text-slate-200">Select Time Frame</label>
                 </div>
-                <div className="grid grid-cols-3 gap-2.5">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                   {[
+                    { tf: '1m' as const, label: '1 Minute (1m)', tag: 'cTrader Native (5m HTF)' },
                     { tf: '5m' as const, label: '5 Minute (5m)', tag: 'Intraday Core Scalp' },
                     { tf: '15m' as const, label: '15 Minute (15m)', tag: 'Swing Momentum' },
                     { tf: '1h' as const, label: '1 Hour (1h)', tag: 'Higher Trend' },
@@ -1360,7 +1361,7 @@ export default function AdminPage() {
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <span className="w-5 h-5 rounded-full bg-amber-500/20 text-amber-400 border border-amber-500/30 flex items-center justify-center text-[10px] font-bold">3</span>
-                    <label className="text-xs font-bold text-slate-200">Select Pair / Coin</label>
+                    <label className="text-xs font-bold text-slate-200">Select Pair / Index / Forex</label>
                   </div>
                   <span className="text-xs text-amber-400 font-mono font-bold">Active: {btSymbol}</span>
                 </div>
@@ -1370,18 +1371,22 @@ export default function AdminPage() {
                     { id: 'ETHUSD', name: 'Ethereum', tag: 'ETH / USD' },
                     { id: 'SOLUSD', name: 'Solana', tag: 'SOL / USD' },
                     { id: 'XRPUSD', name: 'Ripple', tag: 'XRP / USD' },
+                    { id: 'NAS100', name: 'Nasdaq 100 Futures', tag: 'NAS100' },
+                    { id: 'US30', name: 'Dow Jones Futures', tag: 'US30' },
+                    { id: 'XAUUSD', name: 'Gold Futures', tag: 'XAU / USD' },
+                    { id: 'EURUSD', name: 'Euro / Dollar', tag: 'EUR / USD' },
                   ].map((coin) => (
                     <button
                       key={coin.id}
                       type="button"
                       onClick={() => setBtSymbol(coin.id)}
-                      className={`p-3.5 rounded-xl border text-center transition-all flex flex-col items-center justify-center gap-1 ${
+                      className={`p-3 rounded-xl border text-center transition-all flex flex-col items-center justify-center gap-1 ${
                         btSymbol === coin.id
                           ? 'bg-amber-500/20 border-amber-500 text-amber-300 shadow-lg shadow-amber-500/20'
                           : 'bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-700'
                       }`}
                     >
-                      <span className="font-mono text-base font-bold text-white">{coin.tag}</span>
+                      <span className="font-mono text-sm font-bold text-white">{coin.tag}</span>
                       <span className="text-[10px] text-slate-400">{coin.name}</span>
                     </button>
                   ))}

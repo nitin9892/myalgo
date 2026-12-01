@@ -100,8 +100,12 @@ export function calculateSupertrend(candles: Candle[], period: number = 10, mult
   };
 }
 
-// Average True Range (ATR)
-export function calculateATR(candles: Candle[], period: number = 14): number[] {
+// Average True Range (ATR) - supports Wilder (default) or Exponential (cTrader EMA ATR)
+export function calculateATR(
+  candles: Candle[],
+  period: number = 14,
+  type: 'wilder' | 'ema' = 'wilder'
+): number[] {
   if (candles.length < 2) return candles.map(() => 0);
 
   const tr: number[] = [candles[0].high - candles[0].low];
@@ -115,6 +119,10 @@ export function calculateATR(candles: Candle[], period: number = 14): number[] {
       Math.abs(low - prevClose)
     );
     tr.push(currentTR);
+  }
+
+  if (type === 'ema') {
+    return calculateEMA(tr, period);
   }
 
   const atr: number[] = [];

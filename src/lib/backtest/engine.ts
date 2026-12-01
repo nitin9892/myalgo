@@ -6,7 +6,7 @@ import { calculateDynamicTrailingSL } from '../strategy/trailing';
 export interface BacktestParams {
   strategy?: string;
   symbol: string;
-  timeframe: '5m' | '15m' | '1h';
+  timeframe: '1m' | '3m' | '5m' | '15m' | '1h';
   days: number;
   initialCapital: number;
   perTradeRiskPct: number;
@@ -57,213 +57,339 @@ export interface BacktestResult {
 }
 
 /**
- * Normalizes symbol to standard coin representation across Delta, Binance and Coinbase
+ * Normalizes symbol to standard coin / FX / index representation across Delta, Binance, Coinbase & Yahoo Finance
  */
-export function normalizeSymbol(raw: string): { deltaSym: string; binanceSym: string; coinbaseSym: string } {
-  let s = raw.toUpperCase().trim().replace('/', '');
-  if (s === 'BTC' || s === 'BTCUSDT' || s === 'BTCUSD') return { deltaSym: 'BTCUSD', binanceSym: 'BTCUSDT', coinbaseSym: 'BTC-USD' };
-  if (s === 'ETH' || s === 'ETHUSDT' || s === 'ETHUSD') return { deltaSym: 'ETHUSD', binanceSym: 'ETHUSDT', coinbaseSym: 'ETH-USD' };
-  if (s === 'SOL' || s === 'SOLUSDT' || s === 'SOLUSD' || s === 'SPL' || s === 'SPLUSD') return { deltaSym: 'SOLUSD', binanceSym: 'SOLUSDT', coinbaseSym: 'SOL-USD' };
-  if (s === 'XRP' || s === 'XRPUSDT' || s === 'XRPUSD') return { deltaSym: 'XRPUSD', binanceSym: 'XRPUSDT', coinbaseSym: 'XRP-USD' };
-  return { deltaSym: s, binanceSym: `${s.replace('USD', '')}USDT`, coinbaseSym: `${s.replace('USD', '')}-USD` };
+export function normalizeSymbol(raw: string): {
+  deltaSym: string;
+  binanceSym: string;
+  coinbaseSym: string;
+  yahooSym: string;
+  isCrypto: boolean;
+} {
+  const s = raw.toUpperCase().trim().replace('/', '');
+  if (s === 'BTC' || s === 'BTCUSDT' || s === 'BTCUSD') {
+    return { deltaSym: 'BTCUSD', binanceSym: 'BTCUSDT', coinbaseSym: 'BTC-USD', yahooSym: 'BTC-USD', isCrypto: true };
+  }
+  if (s === 'ETH' || s === 'ETHUSDT' || s === 'ETHUSD') {
+    return { deltaSym: 'ETHUSD', binanceSym: 'ETHUSDT', coinbaseSym: 'ETH-USD', yahooSym: 'ETH-USD', isCrypto: true };
+  }
+  if (s === 'SOL' || s === 'SOLUSDT' || s === 'SOLUSD' || s === 'SPL' || s === 'SPLUSD') {
+    return { deltaSym: 'SOLUSD', binanceSym: 'SOLUSDT', coinbaseSym: 'SOL-USD', yahooSym: 'SOL-USD', isCrypto: true };
+  }
+  if (s === 'XRP' || s === 'XRPUSDT' || s === 'XRPUSD') {
+    return { deltaSym: 'XRPUSD', binanceSym: 'XRPUSDT', coinbaseSym: 'XRP-USD', yahooSym: 'XRP-USD', isCrypto: true };
+  }
+  if (s === 'NAS100' || s === 'USTEC' || s === 'NDX' || s === 'NQ' || s === 'US100') {
+    return { deltaSym: s, binanceSym: '', coinbaseSym: '', yahooSym: 'NQ=F', isCrypto: false };
+  }
+  if (s === 'US30' || s === 'DJ30' || s === 'YM' || s === 'DJI') {
+    return { deltaSym: s, binanceSym: '', coinbaseSym: '', yahooSym: 'YM=F', isCrypto: false };
+  }
+  if (s === 'SPX500' || s === 'US500' || s === 'SP500' || s === 'ES') {
+    return { deltaSym: s, binanceSym: '', coinbaseSym: '', yahooSym: 'ES=F', isCrypto: false };
+  }
+  if (s === 'XAUUSD' || s === 'GOLD') {
+    return { deltaSym: s, binanceSym: 'PAXGUSDT', coinbaseSym: '', yahooSym: 'GC=F', isCrypto: false };
+  }
+  if (s === 'EURUSD') {
+    return { deltaSym: s, binanceSym: 'EURUSDT', coinbaseSym: '', yahooSym: 'EURUSD=X', isCrypto: false };
+  }
+  if (s === 'GBPUSD') {
+    return { deltaSym: s, binanceSym: 'GBPUSDT', coinbaseSym: '', yahooSym: 'GBPUSD=X', isCrypto: false };
+  }
+  if (s === 'NIFTY' || s === 'NIFTY50') {
+    return { deltaSym: s, binanceSym: '', coinbaseSym: '', yahooSym: '^NSEI', isCrypto: false };
+  }
+  if (s === 'BANKNIFTY') {
+    return { deltaSym: s, binanceSym: '', coinbaseSym: '', yahooSym: '^NSEBANK', isCrypto: false };
+  }
+  return {
+    deltaSym: s,
+    binanceSym: `${s.replace('USD', '')}USDT`,
+    coinbaseSym: `${s.replace('USD', '')}-USD`,
+    yahooSym: s,
+    isCrypto: s.endsWith('USD') || s.endsWith('USDT'),
+  };
 }
 
 /**
- * Fetches 100% REAL historical candles with multi-tier provider failover:
- * 1. Delta Exchange India (Primary live broker feed - fast, unblocked)
- * 2. Delta Exchange Global
- * 3. Binance Vision Public Data Mirror (Unblocked API mirror)
- * 4. Binance Main API (with chunking)
- * 5. Coinbase Public API
+ * Fetches 100% REAL historical candles with multi-tier open provider failover:
+ * 1. Delta Exchange India & Global (Crypto Futures)
+ * 2. Binance Public Data Mirror & Main API (Chunked 1m/5m/15m/1h)
+ * 3. Yahoo Finance Public Chart API (Open historical feed for NAS100, US30, EURUSD, XAUUSD, NIFTY)
+ * 4. Coinbase Public API
  */
 export async function fetchRealHistoricalCandles(
   symbol: string,
   timeframe: string = '5m',
   days: number = 7
 ): Promise<{ candles: Candle[]; source: string }> {
-  const { deltaSym, binanceSym, coinbaseSym } = normalizeSymbol(symbol);
+  const { deltaSym, binanceSym, coinbaseSym, yahooSym, isCrypto } = normalizeSymbol(symbol);
   const now = Date.now();
   const startTime = now - days * 24 * 60 * 60 * 1000;
   const toSec = Math.floor(now / 1000);
   const fromSec = Math.floor(startTime / 1000);
 
   // Map resolution for Delta Exchange
-  const deltaResolution = timeframe === '5m' ? '5' : (timeframe === '15m' ? '15' : (timeframe === '1h' ? '60' : '5'));
+  const deltaResolution =
+    timeframe === '1m' ? '1' :
+    timeframe === '3m' ? '3' :
+    timeframe === '5m' ? '5' :
+    timeframe === '15m' ? '15' :
+    timeframe === '1h' ? '60' : '5';
+
+  const minutesPerBar =
+    timeframe === '1m' ? 1 :
+    timeframe === '3m' ? 3 :
+    timeframe === '5m' ? 5 :
+    timeframe === '15m' ? 15 : 60;
+  const expectedMinCandles = Math.floor(((days * 24 * 60) / minutesPerBar) * 0.7);
 
   // -------------------------------------------------------------------------
-  // 1. PROVIDER 1: DELTA EXCHANGE INDIA (Primary Live Broker feed)
+  // 1. PROVIDER 1: DELTA EXCHANGE INDIA (Primary Live Crypto Broker feed)
   // -------------------------------------------------------------------------
-  try {
-    const deltaIndiaUrl = `https://api.india.delta.exchange/v2/chart/history?symbol=${deltaSym}&resolution=${deltaResolution}&from=${fromSec}&to=${toSec}`;
-    const res = await fetch(deltaIndiaUrl, {
-      cache: 'no-store',
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) MyAlgo/1.0',
-        'Accept': 'application/json',
-      },
-      signal: AbortSignal.timeout(9000),
-    });
+  if (isCrypto) {
+    try {
+      const deltaIndiaUrl = `https://api.india.delta.exchange/v2/chart/history?symbol=${deltaSym}&resolution=${deltaResolution}&from=${fromSec}&to=${toSec}`;
+      const res = await fetch(deltaIndiaUrl, {
+        cache: 'no-store',
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) MyAlgo/1.0',
+          'Accept': 'application/json',
+        },
+        signal: AbortSignal.timeout(9000),
+      });
 
-    if (res.ok) {
-      const data = await res.json();
-      if (data.success && data.result && data.result.t && data.result.t.length > 30) {
-        const candles: Candle[] = [];
-        for (let i = 0; i < data.result.t.length; i++) {
-          candles.push({
-            timestamp: Number(data.result.t[i]) * 1000,
-            open: parseFloat(data.result.o[i]),
-            high: parseFloat(data.result.h[i]),
-            low: parseFloat(data.result.l[i]),
-            close: parseFloat(data.result.c[i]),
-            volume: parseFloat(data.result.v?.[i] || 0),
-          });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.success && data.result && data.result.t && data.result.t.length > 30) {
+          const candles: Candle[] = [];
+          for (let i = 0; i < data.result.t.length; i++) {
+            candles.push({
+              timestamp: Number(data.result.t[i]) * 1000,
+              open: parseFloat(data.result.o[i]),
+              high: parseFloat(data.result.h[i]),
+              low: parseFloat(data.result.l[i]),
+              close: parseFloat(data.result.c[i]),
+              volume: parseFloat(data.result.v?.[i] || 0),
+            });
+          }
+          candles.sort((a, b) => a.timestamp - b.timestamp);
+          // Only return immediately if Delta wasn't capped at 4000 bars below requested span
+          if (candles.length >= expectedMinCandles || candles.length < 3900) {
+            return {
+              candles,
+              source: `Delta Exchange India Live Feed (${deltaSym})`,
+            };
+          }
         }
-        candles.sort((a, b) => a.timestamp - b.timestamp);
-        return {
-          candles,
-          source: `Delta Exchange India Live Feed (${deltaSym})`,
-        };
       }
+    } catch (err: any) {
+      console.warn('Delta India chart history fallback:', err.message);
     }
-  } catch (err: any) {
-    console.warn('Delta India chart history fallback:', err.message);
-  }
 
-  // -------------------------------------------------------------------------
-  // 2. PROVIDER 2: DELTA EXCHANGE GLOBAL
-  // -------------------------------------------------------------------------
-  try {
-    const deltaGlobalUrl = `https://api.delta.exchange/v2/chart/history?symbol=${deltaSym}&resolution=${deltaResolution}&from=${fromSec}&to=${toSec}`;
-    const res = await fetch(deltaGlobalUrl, {
-      cache: 'no-store',
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) MyAlgo/1.0',
-        'Accept': 'application/json',
-      },
-      signal: AbortSignal.timeout(9000),
-    });
+    // -------------------------------------------------------------------------
+    // 2. PROVIDER 2: DELTA EXCHANGE GLOBAL
+    // -------------------------------------------------------------------------
+    try {
+      const deltaGlobalUrl = `https://api.delta.exchange/v2/chart/history?symbol=${deltaSym}&resolution=${deltaResolution}&from=${fromSec}&to=${toSec}`;
+      const res = await fetch(deltaGlobalUrl, {
+        cache: 'no-store',
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) MyAlgo/1.0',
+          'Accept': 'application/json',
+        },
+        signal: AbortSignal.timeout(9000),
+      });
 
-    if (res.ok) {
-      const data = await res.json();
-      if (data.success && data.result && data.result.t && data.result.t.length > 30) {
-        const candles: Candle[] = [];
-        for (let i = 0; i < data.result.t.length; i++) {
-          candles.push({
-            timestamp: Number(data.result.t[i]) * 1000,
-            open: parseFloat(data.result.o[i]),
-            high: parseFloat(data.result.h[i]),
-            low: parseFloat(data.result.l[i]),
-            close: parseFloat(data.result.c[i]),
-            volume: parseFloat(data.result.v?.[i] || 0),
-          });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.success && data.result && data.result.t && data.result.t.length > 30) {
+          const candles: Candle[] = [];
+          for (let i = 0; i < data.result.t.length; i++) {
+            candles.push({
+              timestamp: Number(data.result.t[i]) * 1000,
+              open: parseFloat(data.result.o[i]),
+              high: parseFloat(data.result.h[i]),
+              low: parseFloat(data.result.l[i]),
+              close: parseFloat(data.result.c[i]),
+              volume: parseFloat(data.result.v?.[i] || 0),
+            });
+          }
+          candles.sort((a, b) => a.timestamp - b.timestamp);
+          if (candles.length >= expectedMinCandles || candles.length < 3900) {
+            return {
+              candles,
+              source: `Delta Exchange Global Feed (${deltaSym})`,
+            };
+          }
         }
-        candles.sort((a, b) => a.timestamp - b.timestamp);
-        return {
-          candles,
-          source: `Delta Exchange Global Feed (${deltaSym})`,
-        };
       }
+    } catch (err: any) {
+      console.warn('Delta Global chart history fallback:', err.message);
     }
-  } catch (err: any) {
-    console.warn('Delta Global chart history fallback:', err.message);
   }
 
   // -------------------------------------------------------------------------
   // 3. PROVIDER 3: BINANCE PUBLIC DATA (Vision Mirror & Main API)
   // -------------------------------------------------------------------------
-  const binanceBases = [
-    'https://data-api.binance.vision/api/v3/klines',
-    'https://api.binance.com/api/v3/klines',
-    'https://api1.binance.com/api/v3/klines',
-  ];
+  if (binanceSym) {
+    const binanceBases = [
+      'https://data-api.binance.vision/api/v3/klines',
+      'https://api.binance.com/api/v3/klines',
+      'https://api1.binance.com/api/v3/klines',
+    ];
 
-  for (const baseUrl of binanceBases) {
-    try {
-      const minutesPerCandle = timeframe === '5m' ? 5 : (timeframe === '15m' ? 15 : 60);
-      const totalExpectedCandles = Math.floor((days * 24 * 60) / minutesPerCandle);
-      const chunksCount = Math.min(12, Math.max(1, Math.ceil(totalExpectedCandles / 900)));
-      const chunkDurationMs = Math.floor((now - startTime) / chunksCount);
-      const allCandlesMap = new Map<number, Candle>();
+    for (const baseUrl of binanceBases) {
+      try {
+        const minutesPerCandle =
+          timeframe === '1m' ? 1 :
+          timeframe === '3m' ? 3 :
+          timeframe === '5m' ? 5 :
+          timeframe === '15m' ? 15 : 60;
+        const totalExpectedCandles = Math.floor((days * 24 * 60) / minutesPerCandle);
+        const chunksCount = Math.min(20, Math.max(1, Math.ceil(totalExpectedCandles / 900)));
+        const chunkDurationMs = Math.floor((now - startTime) / chunksCount);
+        const allCandlesMap = new Map<number, Candle>();
 
-      for (let c = 0; c < chunksCount; c++) {
-        const chunkStart = startTime + c * chunkDurationMs;
-        const chunkEnd = c === chunksCount - 1 ? now : startTime + (c + 1) * chunkDurationMs;
-        const url = `${baseUrl}?symbol=${binanceSym}&interval=${timeframe}&limit=1000&startTime=${chunkStart}&endTime=${chunkEnd}`;
+        for (let c = 0; c < chunksCount; c++) {
+          const chunkStart = startTime + c * chunkDurationMs;
+          const chunkEnd = c === chunksCount - 1 ? now : startTime + (c + 1) * chunkDurationMs;
+          const url = `${baseUrl}?symbol=${binanceSym}&interval=${timeframe}&limit=1000&startTime=${chunkStart}&endTime=${chunkEnd}`;
 
-        const res = await fetch(url, {
-          cache: 'no-store',
-          headers: { 'User-Agent': 'Mozilla/5.0' },
-          signal: AbortSignal.timeout(8000),
-        });
+          const res = await fetch(url, {
+            cache: 'no-store',
+            headers: { 'User-Agent': 'Mozilla/5.0' },
+            signal: AbortSignal.timeout(8000),
+          });
 
-        if (res.ok) {
-          const rawKlines = await res.json();
-          if (Array.isArray(rawKlines)) {
-            for (const k of rawKlines) {
-              const ts = Number(k[0]);
-              if (!allCandlesMap.has(ts)) {
-                allCandlesMap.set(ts, {
-                  timestamp: ts,
-                  open: parseFloat(k[1]),
-                  high: parseFloat(k[2]),
-                  low: parseFloat(k[3]),
-                  close: parseFloat(k[4]),
-                  volume: parseFloat(k[5]),
-                });
+          if (res.ok) {
+            const rawKlines = await res.json();
+            if (Array.isArray(rawKlines)) {
+              for (const k of rawKlines) {
+                const ts = Number(k[0]);
+                if (!allCandlesMap.has(ts)) {
+                  allCandlesMap.set(ts, {
+                    timestamp: ts,
+                    open: parseFloat(k[1]),
+                    high: parseFloat(k[2]),
+                    low: parseFloat(k[3]),
+                    close: parseFloat(k[4]),
+                    volume: parseFloat(k[5]),
+                  });
+                }
               }
             }
           }
         }
-      }
 
-      const candles = Array.from(allCandlesMap.values()).sort((a, b) => a.timestamp - b.timestamp);
-      if (candles.length > 50) {
-        return {
-          candles,
-          source: `Binance Data Feed (${binanceSym})`,
-        };
+        const candles = Array.from(allCandlesMap.values()).sort((a, b) => a.timestamp - b.timestamp);
+        if (candles.length > 50) {
+          return {
+            candles,
+            source: `Binance Public Vision Feed (${binanceSym})`,
+          };
+        }
+      } catch (err: any) {
+        console.warn(`Binance (${baseUrl}) fallback:`, err.message);
+      }
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // 4. PROVIDER 4: YAHOO FINANCE OPEN PUBLIC OHLCV (Indices, Forex, Gold, Nifty)
+  // -------------------------------------------------------------------------
+  if (yahooSym) {
+    try {
+      const yInterval = timeframe === '3m' ? '5m' : timeframe;
+      const yRange = timeframe === '1m' ? `${Math.min(7, days)}d` : `${Math.min(59, days)}d`;
+      const yUrl = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooSym)}?interval=${yInterval}&range=${yRange}`;
+      const res = await fetch(yUrl, {
+        cache: 'no-store',
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+          'Accept': 'application/json',
+        },
+        signal: AbortSignal.timeout(10000),
+      });
+
+      if (res.ok) {
+        const json = await res.json();
+        const result = json?.chart?.result?.[0];
+        const timestamps = result?.timestamp;
+        const quote = result?.indicators?.quote?.[0];
+        if (Array.isArray(timestamps) && quote) {
+          const candles: Candle[] = [];
+          for (let i = 0; i < timestamps.length; i++) {
+            const o = quote.open?.[i];
+            const h = quote.high?.[i];
+            const l = quote.low?.[i];
+            const c = quote.close?.[i];
+            if (o != null && h != null && l != null && c != null) {
+              candles.push({
+                timestamp: Number(timestamps[i]) * 1000,
+                open: Number(o),
+                high: Number(h),
+                low: Number(l),
+                close: Number(c),
+                volume: Number(quote.volume?.[i] || 0),
+              });
+            }
+          }
+          candles.sort((a, b) => a.timestamp - b.timestamp);
+          if (candles.length > 30) {
+            return {
+              candles,
+              source: `Yahoo Finance Open Institutional Feed (${yahooSym})`,
+            };
+          }
+        }
       }
     } catch (err: any) {
-      console.warn(`Binance (${baseUrl}) fallback:`, err.message);
+      console.warn('Yahoo Finance public feed fallback:', err.message);
     }
   }
 
   // -------------------------------------------------------------------------
-  // 4. PROVIDER 4: COINBASE PUBLIC CANDLES API
+  // 5. PROVIDER 5: COINBASE PUBLIC CANDLES API
   // -------------------------------------------------------------------------
-  try {
-    const granularity = timeframe === '5m' ? 300 : (timeframe === '15m' ? 900 : 3600);
-    const cbUrl = `https://api.exchange.coinbase.com/products/${coinbaseSym}/candles?granularity=${granularity}`;
-    const res = await fetch(cbUrl, {
-      cache: 'no-store',
-      headers: { 'User-Agent': 'Mozilla/5.0' },
-      signal: AbortSignal.timeout(8000),
-    });
+  if (coinbaseSym) {
+    try {
+      const granularity =
+        timeframe === '1m' ? 60 :
+        timeframe === '5m' ? 300 :
+        timeframe === '15m' ? 900 : 3600;
+      const cbUrl = `https://api.exchange.coinbase.com/products/${coinbaseSym}/candles?granularity=${granularity}`;
+      const res = await fetch(cbUrl, {
+        cache: 'no-store',
+        headers: { 'User-Agent': 'Mozilla/5.0' },
+        signal: AbortSignal.timeout(8000),
+      });
 
-    if (res.ok) {
-      const raw = await res.json();
-      if (Array.isArray(raw) && raw.length > 30) {
-        // Coinbase format: [time, low, high, open, close, volume]
-        const candles: Candle[] = raw.map((c: any) => ({
-          timestamp: Number(c[0]) * 1000,
-          low: parseFloat(c[1]),
-          high: parseFloat(c[2]),
-          open: parseFloat(c[3]),
-          close: parseFloat(c[4]),
-          volume: parseFloat(c[5] || 0),
-        })).sort((a, b) => a.timestamp - b.timestamp);
+      if (res.ok) {
+        const raw = await res.json();
+        if (Array.isArray(raw) && raw.length > 30) {
+          const candles: Candle[] = raw.map((c: any) => ({
+            timestamp: Number(c[0]) * 1000,
+            low: parseFloat(c[1]),
+            high: parseFloat(c[2]),
+            open: parseFloat(c[3]),
+            close: parseFloat(c[4]),
+            volume: parseFloat(c[5] || 0),
+          })).sort((a, b) => a.timestamp - b.timestamp);
 
-        return {
-          candles,
-          source: `Coinbase Public Feed (${coinbaseSym})`,
-        };
+          return {
+            candles,
+            source: `Coinbase Public Feed (${coinbaseSym})`,
+          };
+        }
       }
+    } catch (err: any) {
+      console.warn('Coinbase candles fallback:', err.message);
     }
-  } catch (err: any) {
-    console.warn('Coinbase candles fallback:', err.message);
   }
 
-  throw new Error(`Could not fetch real market data for ${symbol}. Checked Delta Exchange (India & Global), Binance Data Mirror, and Coinbase. Please check internet connection.`);
+  throw new Error(`Could not fetch real market data for ${symbol}. Checked Delta Exchange, Binance Vision, Yahoo Finance, and Coinbase.`);
 }
 
 /**
@@ -313,6 +439,7 @@ export async function runRealMarketBacktest(params: BacktestParams): Promise<Bac
   let activeTrade: Partial<BacktestTrade> | null = null;
   let entryCandleIndex = 0;
   const dailyTradeCounts: Record<string, number> = {};
+  const dailyStartCapital: Record<string, number> = {};
 
   // Walk through candles and evaluate setups
   for (let i = 1; i < candles.length; i++) {
@@ -321,8 +448,12 @@ export async function runRealMarketBacktest(params: BacktestParams): Promise<Bac
     const dayKey = getDayKey(candle.timestamp);
     const levels = prevDayMap[dayKey];
 
-    // If previous day levels aren't available yet (first day in dataset), continue
-    if (!levels) continue;
+    if (dailyStartCapital[dayKey] === undefined) {
+      dailyStartCapital[dayKey] = currentCapital;
+    }
+
+    // Only Strategy A (PDH/PDL Breakout) requires previous day levels
+    if ((!params.strategy || params.strategy === 'Strategy A') && !levels) continue;
 
     if (!dailyTradeCounts[dayKey]) dailyTradeCounts[dayKey] = 0;
 
@@ -369,8 +500,8 @@ export async function runRealMarketBacktest(params: BacktestParams): Promise<Bac
         }
       }
 
-      // Time Exit safety (holding max 48 candles = 4 hours on 5m)
-      if (exitPrice === null && (i - entryCandleIndex) >= 48) {
+      // Time Exit safety for intraday Strategy A/B (Strategy C rides to SL / Trailing / 1:3 TP like cTrader)
+      if (exitPrice === null && params.strategy !== 'Strategy C' && (i - entryCandleIndex) >= 48) {
         exitPrice = candle.close;
         exitReason = 'TIME EXIT (Max Holding)';
       }
@@ -381,6 +512,9 @@ export async function runRealMarketBacktest(params: BacktestParams): Promise<Bac
         const rawPnl = isBuy ? (exitPrice - entryPrice) * qty : (entryPrice - exitPrice) * qty;
         const pnl = Number(rawPnl.toFixed(2));
         const pnlPct = Number(((pnl / currentCapital) * 100).toFixed(2));
+        if (exitReason === 'STOP LOSS HIT' && pnl > 0) {
+          exitReason = 'TRAILING SL LOCKED (PROFIT)';
+        }
 
         currentCapital += pnl;
         if (currentCapital > peakCapital) peakCapital = currentCapital;
@@ -414,17 +548,23 @@ export async function runRealMarketBacktest(params: BacktestParams): Promise<Bac
     }
 
     // -------------------------------------------------------------
-    // 2. CHECK DAILY MAX TRADES (Max 3 Trades per Day)
+    // 2. CHECK DAILY MAX TRADES & DAILY LOSS CIRCUIT BREAKER
     // -------------------------------------------------------------
     if (dailyTradeCounts[dayKey] >= params.maxTradesPerDay) {
       continue;
     }
+    if (params.strategy === 'Strategy C') {
+      const dayBase = dailyStartCapital[dayKey] || currentCapital;
+      if (dayBase - currentCapital >= dayBase * 0.03) {
+        continue; // C# MaxDailyLossPercent = 3.0%
+      }
+    }
 
     // -------------------------------------------------------------
-    // 3. EVALUATE STRATEGY SETUP (Strategy B: Phantom SMC/ICT vs Strategy C/A: 6 Setups)
+    // 3. EVALUATE STRATEGY SETUP
     // -------------------------------------------------------------
     if (params.strategy === 'Strategy B') {
-      const windowCandles = candles.slice(Math.max(0, i - 40), i + 1);
+      const windowCandles = candles.slice(Math.max(0, i - 60), i + 1);
       const evalRes = evaluatePhantomICTStrategy(windowCandles, null, candle.close, { riskRewardRatio: 3.5 });
 
       if (evalRes.canEnterNewTrade && evalRes.signal && evalRes.entryPrice && evalRes.stopLoss && evalRes.target) {
@@ -437,8 +577,7 @@ export async function runRealMarketBacktest(params: BacktestParams): Promise<Bac
 
         if (slDist > 0) {
           const riskAmount = currentCapital * (params.perTradeRiskPct / 100);
-          const rawQty = Math.max(1, Math.floor(riskAmount / slDist));
-          const quantity = Math.min(100, rawQty);
+          const quantity = Math.max(0.0001, Number((riskAmount / slDist).toFixed(4)));
 
           inTrade = true;
           entryCandleIndex = i;
@@ -459,12 +598,16 @@ export async function runRealMarketBacktest(params: BacktestParams): Promise<Bac
     }
 
     if (params.strategy === 'Strategy C') {
-      const windowCandles = candles.slice(Math.max(0, i - 40), i + 1);
-      const evalRes = evaluateNyFvgTrendStrategy(windowCandles, null, candle.close, { riskRewardRatio: 3.0 });
+      // Pass 300-bar window so 200 EMA & 5x HTF 50 EMA are 100% warmed up
+      const windowCandles = candles.slice(Math.max(0, i - 300), i + 1);
+      const evalRes = evaluateNyFvgTrendStrategy(windowCandles, null, candle.close, {
+        riskRewardRatio: 3.0,
+        maxTradesPerDay: params.maxTradesPerDay || 5,
+      });
 
       if (evalRes.canEnterNewTrade && evalRes.signal && evalRes.entryPrice && evalRes.stopLoss && evalRes.target) {
         const triggerSide = evalRes.signal;
-        const setupName = evalRes.setupName || 'Strategy C: NY FVG Trend';
+        const setupName = evalRes.setupName || 'Strategy C: NY FVG Trend Bot';
         const triggerPrice = evalRes.entryPrice;
         const slPrice = evalRes.stopLoss;
         const tpPrice = evalRes.target;
@@ -472,8 +615,7 @@ export async function runRealMarketBacktest(params: BacktestParams): Promise<Bac
 
         if (slDist > 0) {
           const riskAmount = currentCapital * (params.perTradeRiskPct / 100);
-          const rawQty = Math.max(1, Math.floor(riskAmount / slDist));
-          const quantity = Math.min(100, rawQty);
+          const quantity = Math.max(0.0001, Number((riskAmount / slDist).toFixed(4)));
 
           inTrade = true;
           entryCandleIndex = i;

@@ -36,6 +36,8 @@ export async function runForwardTestCycle(userId?: string): Promise<ForwardTestS
   }
 
   const { strategy, symbols, perTradeRiskPct } = state.config;
+  const activeTf = state.config.timeframe || '5m';
+  const fetchDays = activeTf === '1m' ? 1 : activeTf === '15m' ? 7 : activeTf === '1h' ? 20 : 3;
   const autoLevInfo = calculateAutoLeverage(strategy, perTradeRiskPct);
   state.config.leverage = autoLevInfo.leverage;
   let totalUnrealizedPnl = 0;
@@ -43,7 +45,7 @@ export async function runForwardTestCycle(userId?: string): Promise<ForwardTestS
   for (const sym of symbols) {
     try {
       // 1. Fetch latest real market candles (5-tier unblocked feed)
-      const { candles } = await fetchRealHistoricalCandles(sym, '5m', 2);
+      const { candles } = await fetchRealHistoricalCandles(sym, activeTf, fetchDays);
       if (!candles || candles.length < 5) continue;
 
       const latestCandle = candles[candles.length - 1];
@@ -155,13 +157,13 @@ export async function runForwardTestCycle(userId?: string): Promise<ForwardTestS
             takeProfit = evalRes.target;
           }
         } else if (strategy === 'Strategy C') {
-          // Evaluate Strategy C (NY FVG Trend Bot Engine)
-          const windowCandles = candles.slice(-40);
+          // Evaluate Strategy C (NY FVG Trend Bot Engine - requires 300-bar warmup for 200 EMA & HTF 50 EMA)
+          const windowCandles = candles.slice(-300);
           const evalRes = evaluateNyFvgTrendStrategy(windowCandles, null, currentPrice, { riskRewardRatio: 3.0 });
 
           if (evalRes.canEnterNewTrade && evalRes.signal && evalRes.stopLoss && evalRes.target) {
             triggerSide = evalRes.signal;
-            setupName = evalRes.setupName || 'Strategy C: NY FVG Trend';
+            setupName = evalRes.setupName || 'Strategy C: NY FVG Trend Bot';
             stopLoss = evalRes.stopLoss;
             takeProfit = evalRes.target;
           }
@@ -250,9 +252,16 @@ export async function runMultiDayRealtimeReplay(
   riskPct: number = 2,
   userId?: string,
   overallRiskPct: number = 10,
-  replayDays: number = 7
+  replayDays: number = 7,
+  timeframe: string = '5m'
 ): Promise<ForwardTestState> {
   const validDays = Math.min(30, Math.max(1, Number(replayDays) || 7));
+  const activeTf = timeframe || '5m';
+  const candlesPerDay =
+    activeTf === '1m' ? 1440 :
+    activeTf === '3m' ? 480 :
+    activeTf === '5m' ? 288 :
+    activeTf === '15m' ? 96 : 24;
   const autoLev = calculateAutoLeverage(strategyName, riskPct);
   const state: ForwardTestState = {
     wallet: {
@@ -266,6 +275,7 @@ export async function runMultiDayRealtimeReplay(
       isRunning: true,
       strategy: strategyName,
       symbols: selectedSymbols,
+      timeframe: activeTf,
       perTradeRiskPct: riskPct,
       overallRiskPct,
       leverage: autoLev.leverage,
@@ -278,19 +288,20 @@ export async function runMultiDayRealtimeReplay(
 
   const maxLoss = (startingCapital * overallRiskPct) / 100;
 
-  // Run over selected days (288 5-minute candles per day)
+  // Run over selected days across selected timeframe
   for (const sym of selectedSymbols) {
     try {
-      const { candles } = await fetchRealHistoricalCandles(sym, '5m', Math.max(2, validDays));
+      const fetchDays = activeTf === '1m' ? Math.min(10, validDays + 1) : Math.max(2, validDays + 2);
+      const { candles } = await fetchRealHistoricalCandles(sym, activeTf, fetchDays);
       if (!candles || candles.length < 30) continue;
 
-      // Take the last candles matching replayDays (288 candles per day)
-      const expectedCandles = validDays * 288;
+      const expectedCandles = validDays * candlesPerDay + 300;
       const dayCandles = candles.length > expectedCandles ? candles.slice(-expectedCandles) : candles;
       let inTrade = false;
       let activePos: ForwardPosition | null = null;
+      const startIndex = Math.min(dayCandles.length - 1, Math.max(20, dayCandles.length > 300 ? 220 : 20));
 
-      for (let i = 20; i < dayCandles.length; i++) {
+      for (let i = startIndex; i < dayCandles.length; i++) {
         // Capital protection check
         if (startingCapital - state.wallet.balance >= maxLoss) {
           state.config.isRunning = false;
@@ -335,6 +346,9 @@ export async function runMultiDayRealtimeReplay(
             const posNotional = activePos.entryPrice * activePos.quantity;
             const finalPnl = Number((posNotional * pctMove).toFixed(2));
             const finalPct = Number((pctMove * 100 * state.config.leverage).toFixed(2));
+            const finalReason = exitReason === 'STOP LOSS HIT' && finalPnl > 0
+              ? 'TRAILING SL LOCKED (PROFIT)'
+              : exitReason;
 
             state.closedTrades.push({
               id: `FT-REP-${state.closedTrades.length + 1}-${sym}`,
@@ -348,7 +362,7 @@ export async function runMultiDayRealtimeReplay(
               realizedPnl: finalPnl,
               pnlPct: finalPct,
               result: finalPnl >= 0 ? 'WIN' : 'LOSS',
-              exitReason,
+              exitReason: finalReason,
               entryTime: activePos.entryTime,
               exitTime: new Date(c.timestamp).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }),
               durationMinutes: 20,
@@ -404,26 +418,27 @@ export async function runMultiDayRealtimeReplay(
             }
           }
         } else if (strategyName === 'Strategy C') {
-          // Strategy C: NY FVG Trend Bot Engine
-          const slice = dayCandles.slice(Math.max(0, i - 40), i + 1);
+          // Strategy C: NY FVG Trend Bot Engine (300-bar window for 200 EMA & HTF EMA)
+          const slice = dayCandles.slice(Math.max(0, i - 300), i + 1);
           const evalRes = evaluateNyFvgTrendStrategy(slice, null, c.close, { riskRewardRatio: 3.0 });
 
           if (evalRes.canEnterNewTrade && evalRes.signal && evalRes.stopLoss && evalRes.target) {
-            const slDistance = Math.abs(c.close - evalRes.stopLoss);
-            const slDistPct = slDistance / c.close;
+            const entryPx = evalRes.entryPrice || c.close;
+            const slDistance = Math.abs(entryPx - evalRes.stopLoss);
+            const slDistPct = slDistance / entryPx;
             if (slDistPct > 0) {
               const riskAmount = state.wallet.balance * (riskPct / 100);
               const targetNotional = riskAmount / slDistPct;
-              const qty = Math.max(0.001, Number((targetNotional / c.close).toFixed(4)));
+              const qty = Math.max(0.001, Number((targetNotional / entryPx).toFixed(4)));
 
               activePos = {
                 id: `POS-${c.timestamp}-${sym}`,
                 symbol: sym,
                 strategy: strategyName,
-                setupName: evalRes.setupName || 'Strategy C: NY FVG Trend',
+                setupName: evalRes.setupName || 'Strategy C: NY FVG Trend Bot',
                 side: evalRes.signal,
                 quantity: qty,
-                entryPrice: c.close,
+                entryPrice: entryPx,
                 currentPrice: c.close,
                 stopLoss: evalRes.stopLoss,
                 initialStopLoss: evalRes.stopLoss,

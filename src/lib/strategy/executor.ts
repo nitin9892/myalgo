@@ -202,7 +202,8 @@ export async function runTradingEngineCycle() {
       : masterStrategy.symbol.split(',').map((x: string) => x.trim()).filter(Boolean);
     const activeSymbol = targetSymbols[0] || 'BTCUSD';
 
-    const candles = await adapter.getLatestCandles(activeSymbol, masterStrategy.timeframe || '5m', 60);
+    const candleCount = masterStrategy.name === 'Strategy C' ? 300 : 100;
+    const candles = await adapter.getLatestCandles(activeSymbol, masterStrategy.timeframe || '5m', candleCount);
 
     if (candles.length < 5) {
       logs.push(`[${masterStrategy.name}] Waiting for 5m candle data for ${activeSymbol} (${candles.length}/5 candles).`);

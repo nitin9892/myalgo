@@ -108,9 +108,10 @@ export async function POST(request: Request) {
         const riskPct = Math.min(10, Math.max(0.25, Number(body.perTradeRiskPct || state.config.perTradeRiskPct || 2)));
         const overallRiskPct = Math.min(50, Math.max(1, Number(body.overallRiskPct || state.config.overallRiskPct || 10)));
         const days = Math.min(30, Math.max(1, Number(body.days || (action === 'RUN_1DAY_REPLAY' ? 1 : 7))));
-        if (body.timeframe) state.config.timeframe = body.timeframe;
+        const timeframe = body.timeframe || state.config.timeframe || '5m';
+        state.config.timeframe = timeframe;
 
-        state = await runMultiDayRealtimeReplay(strategy, symbols, capital, riskPct, userId, overallRiskPct, days);
+        state = await runMultiDayRealtimeReplay(strategy, symbols, capital, riskPct, userId, overallRiskPct, days, timeframe);
         break;
       }
 

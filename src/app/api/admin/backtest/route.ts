@@ -16,15 +16,16 @@ export async function POST(request: Request) {
     }
 
     const body = await request.json();
+    const strategy = body.strategy || 'Strategy C';
     const params: BacktestParams = {
-      strategy: body.strategy || 'Strategy C',
+      strategy,
       symbol: body.symbol || 'BTCUSD',
       timeframe: body.timeframe || '5m',
       days: Math.min(60, Math.max(1, Number(body.days || 7))),
       initialCapital: Math.max(100, Number(body.initialCapital || 100000)),
       perTradeRiskPct: Math.min(25, Math.max(0.5, Number(body.perTradeRiskPct || 5))),
       leverage: Number(body.leverage || 10),
-      maxTradesPerDay: Number(body.maxTradesPerDay || 3),
+      maxTradesPerDay: Number(body.maxTradesPerDay || (strategy === 'Strategy C' ? 5 : 3)),
       trailingEnabled: body.trailingEnabled ?? true,
     };
 
