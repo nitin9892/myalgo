@@ -29,6 +29,7 @@ const navItems = [
   { name: 'Forward Testing', href: '/forward-test', icon: PlayCircle },
   { name: 'Brokers & APIs', href: '/brokers', icon: Wallet },
   { name: 'Logs & Audit', href: '/logs', icon: Terminal },
+  { name: 'RBAC Terminal Demo', href: '/rbac-demo', icon: ShieldCheck },
 ];
 
 interface SidebarProps {

@@ -13,6 +13,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [killSwitchActive, setKillSwitchActive] = useState(false);
   const isAdminPath = pathname.startsWith('/admin');
+  const isRbacDemoPath = pathname.startsWith('/rbac-demo');
   const { showConfirm, showAlert } = useModal();
   const { theme, toggleTheme } = useTheme();
 
@@ -87,6 +88,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       window.location.reload();
     } catch {}
   };
+
+  if (isRbacDemoPath) {
+    return <main className="min-h-screen w-full bg-[#06090f]">{children}</main>;
+  }
 
   if (isAdminPath) {
     return (
