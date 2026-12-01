@@ -1,5 +1,7 @@
 import fs from 'fs';
 import path from 'path';
+import { getAdminSupabase } from '@/lib/supabase';
+import { getSafeDataDir } from '@/lib/storage/dataDir';
 
 export interface VirtualWallet {
   startingBalance: number;
@@ -52,6 +54,7 @@ export interface ForwardTestConfig {
   timeframe?: string;
   perTradeRiskPct: number;
   overallRiskPct: number;
+  maxTradesPerDay?: number;
   leverage: number;
   autoLeverage?: boolean;
   lastCheckedAt?: string;
@@ -65,8 +68,6 @@ export interface ForwardTestState {
   closedTrades: ForwardClosedTrade[];
   lastUpdated: string;
 }
-
-const DATA_DIR = path.join(process.cwd(), 'data');
 
 export function cleanUserId(userId?: string): string {
   const raw = (userId || 'DEFAULT_TRADER').trim().toUpperCase();
@@ -89,7 +90,7 @@ export function calculateAutoLeverage(strategy: string, riskPct: number): { leve
 }
 
 function getStoreFilePath(cleanId: string): string {
-  return path.join(DATA_DIR, `forward_test_${cleanId}.json`);
+  return path.join(getSafeDataDir(), `forward_test_${cleanId}.json`);
 }
 
 const DEFAULT_STATE: ForwardTestState = {
@@ -107,6 +108,7 @@ const DEFAULT_STATE: ForwardTestState = {
     timeframe: '5m',
     perTradeRiskPct: 2,
     overallRiskPct: 10,
+    maxTradesPerDay: 5,
     leverage: 5,
     autoLeverage: true,
   },
@@ -125,7 +127,7 @@ export function loadForwardTestState(userId?: string): ForwardTestState {
   }
 
   const filePath = getStoreFilePath(cleanId);
-  const legacyFile = path.join(DATA_DIR, 'forward_test.json');
+  const legacyFile = path.join(getSafeDataDir(), 'forward_test.json');
 
   try {
     const targetFile = fs.existsSync(filePath) ? filePath : (cleanId === 'DEFAULT_TRADER' && fs.existsSync(legacyFile) ? legacyFile : null);
@@ -151,20 +153,63 @@ export function loadForwardTestState(userId?: string): ForwardTestState {
   return fresh;
 }
 
-export function saveForwardTestState(state: ForwardTestState, userId?: string): void {
+export async function loadForwardTestStateAsync(userId?: string): Promise<ForwardTestState> {
   const cleanId = cleanUserId(userId);
-  state.lastUpdated = new Date().toISOString();
-  memoryStates.set(cleanId, state);
-
+  const local = loadForwardTestState(cleanId);
   try {
-    if (!fs.existsSync(DATA_DIR)) {
-      fs.mkdirSync(DATA_DIR, { recursive: true });
+    const supabase = getAdminSupabase();
+    const { data, error } = await supabase
+      .from('system_logs')
+      .select('metadata')
+      .eq('source', `FT_STATE_${cleanId}`)
+      .order('timestamp', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (!error && data?.metadata && data.metadata.wallet) {
+      const remoteTs = new Date(data.metadata.lastUpdated || 0).getTime();
+      const localTs = new Date(local.lastUpdated || 0).getTime();
+      if (remoteTs >= localTs || local.closedTrades.length === 0) {
+        const merged: ForwardTestState = {
+          ...DEFAULT_STATE,
+          ...data.metadata,
+          wallet: { ...DEFAULT_STATE.wallet, ...(data.metadata.wallet || {}) },
+          config: { ...DEFAULT_STATE.config, ...(data.metadata.config || {}) },
+        };
+        memoryStates.set(cleanId, merged);
+        writeForwardTestLocal(merged, cleanId);
+        return merged;
+      }
     }
+  } catch {}
+  return local;
+}
+
+function writeForwardTestLocal(state: ForwardTestState, cleanId: string): void {
+  try {
     const filePath = getStoreFilePath(cleanId);
     fs.writeFileSync(filePath, JSON.stringify(state, null, 2), 'utf-8');
   } catch (err: any) {
     console.warn(`Failed writing forward test file for user ${cleanId}:`, err.message);
   }
+}
+
+export function saveForwardTestState(state: ForwardTestState, userId?: string): void {
+  const cleanId = cleanUserId(userId);
+  state.lastUpdated = new Date().toISOString();
+  memoryStates.set(cleanId, state);
+  writeForwardTestLocal(state, cleanId);
+
+  // Fire-and-forget Supabase sync for serverless persistence
+  try {
+    const supabase = getAdminSupabase();
+    void supabase.from('system_logs').insert({
+      level: 'INFO',
+      source: `FT_STATE_${cleanId}`,
+      message: `Forward Test State Snapshot (${state.config.strategy}, Bal: ₹${state.wallet.balance})`,
+      metadata: state,
+    });
+  } catch {}
 }
 
 export function resetVirtualWallet(userId?: string, newStartingBalance: number = 10000): ForwardTestState {

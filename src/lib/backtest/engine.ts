@@ -6,7 +6,7 @@ import { calculateDynamicTrailingSL } from '../strategy/trailing';
 export interface BacktestParams {
   strategy?: string;
   symbol: string;
-  timeframe: '1m' | '3m' | '5m' | '15m' | '1h';
+  timeframe: '1m' | '3m' | '5m' | '10m' | '15m' | '1h';
   days: number;
   initialCapital: number;
   perTradeRiskPct: number;
@@ -124,6 +124,29 @@ export async function fetchRealHistoricalCandles(
   timeframe: string = '5m',
   days: number = 7
 ): Promise<{ candles: Candle[]; source: string }> {
+  // Support 10m by fetching real 5m candles and resampling 2-for-1 into exact 10-minute bars
+  if (timeframe === '10m') {
+    const base = await fetchRealHistoricalCandles(symbol, '5m', days);
+    const buckets = new Map<number, Candle>();
+    const tfMs = 10 * 60 * 1000;
+    for (const c of base.candles) {
+      const bTs = Math.floor(c.timestamp / tfMs) * tfMs;
+      const ex = buckets.get(bTs);
+      if (!ex) {
+        buckets.set(bTs, { ...c, timestamp: bTs });
+      } else {
+        if (c.high > ex.high) ex.high = c.high;
+        if (c.low < ex.low) ex.low = c.low;
+        ex.close = c.close;
+        ex.volume += c.volume;
+      }
+    }
+    return {
+      candles: Array.from(buckets.values()).sort((a, b) => a.timestamp - b.timestamp),
+      source: `${base.source} [10m Resampled]`,
+    };
+  }
+
   const { deltaSym, binanceSym, coinbaseSym, yahooSym, isCrypto } = normalizeSymbol(symbol);
   const now = Date.now();
   const startTime = now - days * 24 * 60 * 60 * 1000;

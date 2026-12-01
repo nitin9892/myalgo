@@ -28,6 +28,7 @@ import {
   ArrowRight
 } from 'lucide-react';
 import { useModal } from '@/context/ModalContext';
+import { RegulatoryDisclaimer } from '@/components/RegulatoryDisclaimer';
 
 interface ForwardPosition {
   id: string;
@@ -99,12 +100,34 @@ const AVAILABLE_TIMEFRAMES = [
   { id: '1h', label: '1h', desc: '1-Hour Macro' },
 ];
 
-const AVAILABLE_INSTRUMENTS = [
-  { id: 'BTCUSD', name: 'Bitcoin', tag: 'BTC / USD' },
-  { id: 'ETHUSD', name: 'Ethereum', tag: 'ETH / USD' },
-  { id: 'SOLUSD', name: 'Solana', tag: 'SOL / USD' },
-  { id: 'XRPUSD', name: 'Ripple', tag: 'XRP / USD' },
-];
+const INSTRUMENTS_BY_BROKER: Record<'DELTA' | 'DHAN' | 'MT5', { id: string; name: string; tag: string; isInr?: boolean }[]> = {
+  DELTA: [
+    { id: 'BTCUSD', name: 'Bitcoin', tag: 'BTC / USD' },
+    { id: 'ETHUSD', name: 'Ethereum', tag: 'ETH / USD' },
+    { id: 'SOLUSD', name: 'Solana', tag: 'SOL / USD' },
+    { id: 'XRPUSD', name: 'Ripple', tag: 'XRP / USD' },
+  ],
+  DHAN: [
+    { id: 'NIFTY', name: 'Nifty 50 Index', tag: 'NIFTY 50', isInr: true },
+    { id: 'BANKNIFTY', name: 'Bank Nifty Index', tag: 'BANKNIFTY', isInr: true },
+    { id: 'RELIANCE', name: 'Reliance Industries', tag: 'RELIANCE', isInr: true },
+    { id: 'HDFCBANK', name: 'HDFC Bank', tag: 'HDFCBANK', isInr: true },
+  ],
+  MT5: [
+    { id: 'EURUSD', name: 'Euro / US Dollar', tag: 'EUR / USD' },
+    { id: 'XAUUSD', name: 'Gold Spot', tag: 'XAU / USD' },
+    { id: 'NAS100', name: 'Nasdaq 100 Futures', tag: 'NAS100' },
+    { id: 'US30', name: 'Dow Jones Futures', tag: 'US30' },
+  ],
+};
+
+function formatAssetPrice(sym: string, price: number): string {
+  const s = (sym || '').toUpperCase();
+  const isInr = s.includes('NIFTY') || s.includes('RELIANCE') || s.includes('HDFC') || s.includes('TCS') || s.includes('INFY') || s.includes('SBIN');
+  const prefix = isInr ? '₹' : '$';
+  const decimals = price < 5 ? 4 : price < 500 ? 2 : 2;
+  return `${prefix}${Number(price || 0).toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals })}`;
+}
 
 export default function ForwardTestingPage() {
   const { showConfirm, showAlert } = useModal();
@@ -122,42 +145,85 @@ export default function ForwardTestingPage() {
   const [capitalInput, setCapitalInput] = useState<number>(10000);
   const [riskPct, setRiskPct] = useState<number>(2);
   const [overallRiskPct, setOverallRiskPct] = useState<number>(10);
+  const [maxTradesPerDay, setMaxTradesPerDay] = useState<number>(5);
   const [manualLeverage, setManualLeverage] = useState<boolean>(false);
   const [customLeverage, setCustomLeverage] = useState<number>(5);
   const [userToken, setUserToken] = useState<string>('');
   const [allowedStrategies, setAllowedStrategies] = useState<string[] | null>(null);
+  const [allowedTimeframes, setAllowedTimeframes] = useState<string[] | null>(null);
+  const [allowedBrokers, setAllowedBrokers] = useState<string[] | null>(null);
 
   const getAuthHeaders = () => {
-    const token = typeof window !== 'undefined' ? localStorage.getItem('myalgo_access_token') || 'DEFAULT_TRADER' : 'DEFAULT_TRADER';
+    const token = typeof window !== 'undefined' ? localStorage.getItem('myalgo_access_token') || '' : '';
     return {
       'Content-Type': 'application/json',
       'x-access-token': token,
     };
   };
 
-  useEffect(() => {
-    const saved = localStorage.getItem('myalgo_access_token') || 'DEFAULT_TRADER';
-    setUserToken(saved.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '_'));
-
+  const applyPermissionsFromStorage = () => {
     try {
       const savedPerms = localStorage.getItem('myalgo_access_permissions');
       if (savedPerms) {
         const parsed = JSON.parse(savedPerms);
-        if (parsed.allowed_strategies && Array.isArray(parsed.allowed_strategies) && parsed.allowed_strategies.length > 0) {
+        if (parsed.allowed_strategies?.length) {
           setAllowedStrategies(parsed.allowed_strategies);
-          if (!parsed.allowed_strategies.includes(selectedStrategy)) {
-            setSelectedStrategy(parsed.allowed_strategies[0] as any);
-          }
+          setSelectedStrategy((curr) => (parsed.allowed_strategies.includes(curr) ? curr : parsed.allowed_strategies[0]));
+        }
+        if (parsed.allowed_timeframes?.length) {
+          setAllowedTimeframes(parsed.allowed_timeframes);
+          setSelectedTimeframe((curr) => (parsed.allowed_timeframes.includes(curr) ? curr : parsed.allowed_timeframes[0]));
+        }
+        if (parsed.allowed_brokers?.length) {
+          setAllowedBrokers(parsed.allowed_brokers);
         }
       }
     } catch {}
+  };
+
+  useEffect(() => {
+    const saved = localStorage.getItem('myalgo_access_token') || 'DEFAULT_TRADER';
+    setUserToken(saved.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '_'));
+    applyPermissionsFromStorage();
+
+    const handler = () => applyPermissionsFromStorage();
+    window.addEventListener('myalgo-permissions-updated', handler);
+    return () => window.removeEventListener('myalgo-permissions-updated', handler);
   }, []);
 
+  const availableInstruments = (() => {
+    const activeBrokers = (allowedBrokers && allowedBrokers.length > 0 ? allowedBrokers : ['DELTA']) as ('DELTA' | 'DHAN' | 'MT5')[];
+    const list: { id: string; name: string; tag: string; isInr?: boolean }[] = [];
+    const seen = new Set<string>();
+    for (const b of activeBrokers) {
+      for (const item of INSTRUMENTS_BY_BROKER[b] || []) {
+        if (!seen.has(item.id)) {
+          seen.add(item.id);
+          list.push(item);
+        }
+      }
+    }
+    return list.length > 0 ? list : INSTRUMENTS_BY_BROKER.DELTA;
+  })();
+
+  // Sync symbols list if user's access permissions restrict them away from previous defaults
+  useEffect(() => {
+    const validIds = new Set(availableInstruments.map((i) => i.id));
+    setSelectedSymbols((curr) => {
+      const filtered = curr.filter((s) => validIds.has(s));
+      return filtered.length > 0 ? filtered : [availableInstruments[0].id];
+    });
+  }, [allowedBrokers]);
+
   // Compute Auto Leverage
+  const getAvgSlPct = (strat: string) => {
+    if (strat === 'Strategy C') return 0.6;
+    if (strat === 'Strategy A') return 1.2;
+    return 0.4;
+  };
+
   const getAutoLeverage = () => {
-    let avgSlPct = 0.4; // 0.4% for Strategy B scalping
-    if (selectedStrategy === 'Strategy C') avgSlPct = 1.0;
-    if (selectedStrategy === 'Strategy A') avgSlPct = 1.2;
+    const avgSlPct = getAvgSlPct(selectedStrategy);
     const raw = Math.ceil(riskPct / avgSlPct);
     return Math.min(50, Math.max(1, raw));
   };
@@ -175,11 +241,21 @@ export default function ForwardTestingPage() {
         setData(json.state);
         setStats(json.stats);
         if (json.state.config) {
-          setSelectedStrategy(json.state.config.strategy || 'Strategy B');
-          if (json.state.config.timeframe) setSelectedTimeframe(json.state.config.timeframe);
+          const srvStrat = json.state.config.strategy || 'Strategy B';
+          setSelectedStrategy((prev) => (!allowedStrategies || allowedStrategies.includes(srvStrat) ? srvStrat : prev));
+          if (json.state.config.timeframe && (!allowedTimeframes || allowedTimeframes.includes(json.state.config.timeframe))) {
+            setSelectedTimeframe(json.state.config.timeframe);
+          }
           if (json.state.config.symbols?.length) setSelectedSymbols(json.state.config.symbols);
           if (json.state.config.perTradeRiskPct) setRiskPct(json.state.config.perTradeRiskPct);
           if (json.state.config.overallRiskPct) setOverallRiskPct(json.state.config.overallRiskPct);
+          if (json.state.config.maxTradesPerDay) setMaxTradesPerDay(json.state.config.maxTradesPerDay);
+          if (json.state.config.autoLeverage === false && json.state.config.leverage) {
+            setManualLeverage(true);
+            setCustomLeverage(json.state.config.leverage);
+          } else {
+            setManualLeverage(false);
+          }
           if (json.state.wallet?.startingBalance) setCapitalInput(json.state.wallet.startingBalance);
         }
       }
@@ -192,7 +268,6 @@ export default function ForwardTestingPage() {
 
   useEffect(() => {
     fetchState();
-    // Auto sync live forward test cycle every 10 seconds when running
     const interval = setInterval(async () => {
       try {
         const res = await fetch('/api/forward-test', {
@@ -211,11 +286,10 @@ export default function ForwardTestingPage() {
     return () => clearInterval(interval);
   }, []);
 
-  // Toggle Single Instrument
   const toggleSymbol = (sym: string) => {
     let updated: string[];
     if (selectedSymbols.includes(sym)) {
-      if (selectedSymbols.length === 1) return; // Keep at least one
+      if (selectedSymbols.length === 1) return;
       updated = selectedSymbols.filter((s) => s !== sym);
     } else {
       updated = [...selectedSymbols, sym];
@@ -225,14 +299,23 @@ export default function ForwardTestingPage() {
   };
 
   const toggleSelectAll = () => {
-    const all = AVAILABLE_INSTRUMENTS.map((x) => x.id);
-    const updated = selectedSymbols.length === all.length ? ['BTCUSD'] : all;
+    const all = availableInstruments.map((x) => x.id);
+    const updated = selectedSymbols.length === all.length ? [all[0]] : all;
     setSelectedSymbols(updated);
     updateServerConfig(selectedStrategy, updated, riskPct, overallRiskPct, selectedTimeframe);
   };
 
-  // Push config update to server
-  const updateServerConfig = async (strat: string, syms: string[], rTrade: number, rOverall: number, tf: string = selectedTimeframe) => {
+  const updateServerConfig = async (
+    strat: string,
+    syms: string[],
+    rTrade: number,
+    rOverall: number,
+    tf: string = selectedTimeframe,
+    levOverride?: { auto: boolean; lev: number },
+    maxTrades: number = maxTradesPerDay
+  ) => {
+    const isAuto = levOverride ? levOverride.auto : !manualLeverage;
+    const lev = levOverride ? levOverride.lev : effectiveLeverage;
     try {
       await fetch('/api/forward-test', {
         method: 'POST',
@@ -244,7 +327,9 @@ export default function ForwardTestingPage() {
           timeframe: tf,
           perTradeRiskPct: rTrade,
           overallRiskPct: rOverall,
-          leverage: effectiveLeverage,
+          maxTradesPerDay: maxTrades,
+          autoLeverage: isAuto,
+          leverage: lev,
         }),
       });
     } catch {}
@@ -289,6 +374,9 @@ export default function ForwardTestingPage() {
           startingCapital: capitalInput,
           perTradeRiskPct: riskPct,
           overallRiskPct: overallRiskPct,
+          maxTradesPerDay,
+          autoLeverage: !manualLeverage,
+          leverage: effectiveLeverage,
         }),
       });
       const json = await res.json();
@@ -297,7 +385,7 @@ export default function ForwardTestingPage() {
         setStats(json.stats);
         await showAlert({
           title: `${daysToRun}-Day Real-Time Replay Complete`,
-          message: `Simulated past ${daysToRun} days of live market candle data across ${selectedSymbols.length} instruments.\nNet P&L: ₹${json.stats?.netRealizedPnl >= 0 ? '+' : ''}${json.stats?.netRealizedPnl} (${json.stats?.totalTrades} Trades executed)`,
+          message: `Simulated past ${daysToRun} days (${selectedTimeframe}) across ${selectedSymbols.length} instruments.\nNet P&L: ₹${json.stats?.netRealizedPnl >= 0 ? '+' : ''}${json.stats?.netRealizedPnl} (${json.stats?.totalTrades} Trades executed)`,
           type: 'success',
         });
       } else {
@@ -583,7 +671,7 @@ export default function ForwardTestingPage() {
         {/* Realized P&L */}
         <div className="p-4 sm:p-5 rounded-2xl bg-slate-900 border border-slate-800 shadow-xl space-y-1">
           <div className="flex items-center justify-between text-slate-400 text-xs font-medium">
-            <span>Realized P&L Today</span>
+            <span>Net Realized P&amp;L</span>
             <TrendingUp className="w-4 h-4 text-emerald-400" />
           </div>
           <div className={`text-xl sm:text-2xl font-black font-mono ${
@@ -592,7 +680,7 @@ export default function ForwardTestingPage() {
             {(stats?.netRealizedPnl || 0) >= 0 ? '+' : ''}₹{(stats?.netRealizedPnl || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
           </div>
           <div className="text-[11px] text-slate-400 font-mono">
-            {closedTrades.length} trade{closedTrades.length === 1 ? '' : 's'} closed today
+            {closedTrades.length} simulated trade{closedTrades.length === 1 ? '' : 's'} closed
           </div>
         </div>
 
@@ -626,7 +714,7 @@ export default function ForwardTestingPage() {
                 </span>
               </h2>
               <p className="text-xs text-slate-400">
-                Experience real historical candles from Delta Exchange / Binance feeds running through your virtual ₹{wallet.balance.toLocaleString('en-IN')} wallet with 100% realistic trailing SL.
+                Experience real institutional historical candles running through your virtual ₹{wallet.balance.toLocaleString('en-IN')} wallet with 35% trailing SL.
               </p>
             </div>
           </div>
@@ -643,37 +731,40 @@ export default function ForwardTestingPage() {
 
         {/* 4 Multi-Day Duration Replay Cards: 3 Days, 7 Days, 15 Days, 30 Days */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          {[
-            {
-              days: 3,
-              title: '3 Days Replay',
-              badge: 'Fast Test',
-              candles: '864 Candles (5m)',
-              description: 'Quick 72-hour momentum test & immediate market reaction check.',
-            },
-            {
-              days: 7,
-              title: '7 Days Replay',
-              badge: 'Popular • 1 Week',
-              candles: '2,016 Candles (5m)',
-              description: 'Full weekly market cycle capturing both trending expansions & liquidity sweeps.',
-              isRecommended: true,
-            },
-            {
-              days: 15,
-              title: '15 Days Replay',
-              badge: 'Fortnightly',
-              candles: '4,320 Candles (5m)',
-              description: 'Multi-week regime validation across ranging, breakout, and pullback phases.',
-            },
-            {
-              days: 30,
-              title: '30 Days Replay',
-              badge: 'Full Month Stress Test',
-              candles: '8,640 Candles (5m)',
-              description: 'Institutional 1-month stress test with cumulative drawdown protection.',
-            },
-          ].map((item) => {
+          {(() => {
+            const perDay = selectedTimeframe === '1m' ? 1440 : selectedTimeframe === '3m' ? 480 : selectedTimeframe === '5m' ? 288 : selectedTimeframe === '10m' ? 144 : selectedTimeframe === '15m' ? 96 : 24;
+            return [
+              {
+                days: 3,
+                title: '3 Days Replay',
+                badge: 'Fast Test',
+                candles: `${(3 * perDay).toLocaleString()} Candles (${selectedTimeframe})`,
+                description: 'Quick 72-hour momentum test & immediate market reaction check.',
+              },
+              {
+                days: 7,
+                title: '7 Days Replay',
+                badge: 'Popular • 1 Week',
+                candles: `${(7 * perDay).toLocaleString()} Candles (${selectedTimeframe})`,
+                description: 'Full weekly market cycle capturing both trending expansions & liquidity sweeps.',
+                isRecommended: true,
+              },
+              {
+                days: 15,
+                title: '15 Days Replay',
+                badge: 'Fortnightly',
+                candles: `${(15 * perDay).toLocaleString()} Candles (${selectedTimeframe})`,
+                description: 'Multi-week regime validation across ranging, breakout, and pullback phases.',
+              },
+              {
+                days: 30,
+                title: '30 Days Replay',
+                badge: 'Full Month Stress Test',
+                candles: `${(30 * perDay).toLocaleString()} Candles (${selectedTimeframe})`,
+                description: 'Institutional 1-month stress test with cumulative drawdown protection.',
+              },
+            ];
+          })().map((item) => {
             const isSelected = replayDays === item.days;
             return (
               <div
@@ -813,8 +904,8 @@ export default function ForwardTestingPage() {
                   {selectedTimeframe === '5m' ? '5m (Standard)' : selectedTimeframe}
                 </span>
               </div>
-              <div className="grid grid-cols-6 gap-1">
-                {AVAILABLE_TIMEFRAMES.map((tf) => {
+              <div className="grid grid-cols-3 sm:grid-cols-6 gap-1">
+                {AVAILABLE_TIMEFRAMES.filter((tf) => !allowedTimeframes || allowedTimeframes.includes(tf.id)).map((tf) => {
                   const isSel = selectedTimeframe === tf.id;
                   return (
                     <button
@@ -864,11 +955,11 @@ export default function ForwardTestingPage() {
                 onClick={toggleSelectAll}
                 className="text-[10px] text-cyan-400 font-semibold hover:underline"
               >
-                {selectedSymbols.length === AVAILABLE_INSTRUMENTS.length ? 'Reset to 1' : 'Select All'}
+                {selectedSymbols.length === availableInstruments.length ? 'Reset to 1' : 'Select All'}
               </button>
             </div>
             <div className="grid grid-cols-2 gap-2">
-              {AVAILABLE_INSTRUMENTS.map((inst) => {
+              {availableInstruments.map((inst) => {
                 const isSelected = selectedSymbols.includes(inst.id);
                 return (
                   <button
@@ -983,7 +1074,7 @@ export default function ForwardTestingPage() {
                   ₹{((capitalInput * riskPct) / 100).toLocaleString('en-IN')} ({riskPct}%)
                 </span>
               </div>
-              <div className="grid grid-cols-6 gap-1">
+              <div className="grid grid-cols-5 gap-1">
                 {[0.5, 1, 2, 3, 5].map((p) => (
                   <button
                     key={p}
@@ -1004,6 +1095,33 @@ export default function ForwardTestingPage() {
               </div>
             </div>
 
+            {/* Max Trades / Day */}
+            <div className="pt-2 border-t border-slate-800">
+              <div className="flex items-center justify-between mb-1">
+                <label className="text-[11px] text-slate-300 font-semibold">Max Trades / Day Limit</label>
+                <span className="text-[10px] text-emerald-400 font-mono font-bold">{maxTradesPerDay} Trades</span>
+              </div>
+              <div className="grid grid-cols-4 gap-1">
+                {[2, 3, 5, 10].map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => {
+                      setMaxTradesPerDay(m);
+                      updateServerConfig(selectedStrategy, selectedSymbols, riskPct, overallRiskPct, selectedTimeframe, undefined, m);
+                    }}
+                    className={`py-1 rounded text-[10px] font-mono font-bold border transition-all ${
+                      maxTradesPerDay === m
+                        ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500 font-black'
+                        : 'bg-slate-900 text-slate-400 border-slate-800 hover:border-slate-700'
+                    }`}
+                  >
+                    {m}/day
+                  </button>
+                ))}
+              </div>
+            </div>
+
             {/* Auto Leverage Calculate */}
             <div className="pt-2 border-t border-slate-800">
               <div className="flex items-center justify-between mb-1">
@@ -1013,7 +1131,14 @@ export default function ForwardTestingPage() {
                 </label>
                 <button
                   type="button"
-                  onClick={() => setManualLeverage(!manualLeverage)}
+                  onClick={() => {
+                    const nextManual = !manualLeverage;
+                    setManualLeverage(nextManual);
+                    updateServerConfig(selectedStrategy, selectedSymbols, riskPct, overallRiskPct, selectedTimeframe, {
+                      auto: !nextManual,
+                      lev: nextManual ? customLeverage : getAutoLeverage(),
+                    });
+                  }}
                   className="text-[10px] text-cyan-400 hover:underline"
                 >
                   {manualLeverage ? 'Auto Mode' : 'Override'}
@@ -1025,7 +1150,7 @@ export default function ForwardTestingPage() {
                   <div className="flex items-center gap-1.5">
                     <span className="text-xs font-mono font-black text-amber-400">{getAutoLeverage()}x</span>
                     <span className="text-[10px] text-slate-400 font-mono">
-                      ({riskPct}% risk ÷ {selectedStrategy === 'Strategy B' ? '0.4%' : '1.0%'} avg SL)
+                      ({riskPct}% risk ÷ {getAvgSlPct(selectedStrategy)}% avg SL)
                     </span>
                   </div>
                   <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-bold uppercase">
@@ -1039,7 +1164,14 @@ export default function ForwardTestingPage() {
                     min={1}
                     max={50}
                     value={customLeverage}
-                    onChange={(e) => setCustomLeverage(Number(e.target.value))}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      setCustomLeverage(val);
+                      updateServerConfig(selectedStrategy, selectedSymbols, riskPct, overallRiskPct, selectedTimeframe, {
+                        auto: false,
+                        lev: val,
+                      });
+                    }}
                     className="flex-1 accent-amber-500"
                   />
                   <span className="font-mono font-bold text-amber-400 text-xs w-8">{customLeverage}x</span>
@@ -1098,10 +1230,10 @@ export default function ForwardTestingPage() {
                       </span>
                     </td>
                     <td className="py-3 px-3 font-medium text-slate-300">{pos.setupName}</td>
-                    <td className="py-3 px-3 font-mono text-slate-300">${pos.entryPrice.toLocaleString()}</td>
-                    <td className="py-3 px-3 font-mono text-slate-200 font-bold">${pos.currentPrice.toLocaleString()}</td>
+                    <td className="py-3 px-3 font-mono text-slate-300">{formatAssetPrice(pos.symbol, pos.entryPrice)}</td>
+                    <td className="py-3 px-3 font-mono text-slate-200 font-bold">{formatAssetPrice(pos.symbol, pos.currentPrice)}</td>
                     <td className="py-3 px-3 font-mono">
-                      <div className="text-rose-400 font-bold">${pos.stopLoss.toLocaleString()}</div>
+                      <div className="text-rose-400 font-bold">{formatAssetPrice(pos.symbol, pos.stopLoss)}</div>
                       {pos.trailingMilestone && pos.trailingMilestone > 0 ? (
                         <span className="inline-flex items-center gap-1 text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold border border-emerald-500/30">
                           ⚡ +{pos.trailingMilestone * 35}% Trailed
@@ -1110,7 +1242,7 @@ export default function ForwardTestingPage() {
                         <span className="text-[9px] text-slate-500">Fixed SL</span>
                       )}
                     </td>
-                    <td className="py-3 px-3 font-mono text-emerald-400">${pos.takeProfit.toLocaleString()}</td>
+                    <td className="py-3 px-3 font-mono text-emerald-400">{formatAssetPrice(pos.symbol, pos.takeProfit)}</td>
                     <td className="py-3 px-3 font-mono font-bold">
                       <span className={pos.unrealizedPnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}>
                         {pos.unrealizedPnl >= 0 ? '+' : ''}₹{pos.unrealizedPnl.toFixed(2)} ({pos.unrealizedPnlPct}%)
@@ -1184,8 +1316,8 @@ export default function ForwardTestingPage() {
                         {tr.side}
                       </span>
                     </td>
-                    <td className="py-3 px-3 font-mono text-slate-300">${tr.entryPrice.toLocaleString()}</td>
-                    <td className="py-3 px-3 font-mono text-slate-300">${tr.exitPrice.toLocaleString()}</td>
+                    <td className="py-3 px-3 font-mono text-slate-300">{formatAssetPrice(tr.symbol, tr.entryPrice)}</td>
+                    <td className="py-3 px-3 font-mono text-slate-300">{formatAssetPrice(tr.symbol, tr.exitPrice)}</td>
                     <td className={`py-3 px-3 font-mono font-bold ${tr.realizedPnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
                       {tr.realizedPnl >= 0 ? '+' : ''}₹{tr.realizedPnl.toFixed(2)}
                     </td>
@@ -1207,6 +1339,8 @@ export default function ForwardTestingPage() {
           </div>
         )}
       </div>
+
+      <RegulatoryDisclaimer />
     </div>
   );
 }

@@ -1,18 +1,20 @@
-import fs from 'fs';
-import path from 'path';
 import { getAdminSupabase } from '../supabase';
 import { getBrokerAdapter } from '../brokers';
 import { evaluatePrevDayBreakout, ActivePositionState, KeyLevels, BreakoutStrategyParams } from './prev_day_breakout';
 import { evaluatePhantomICTStrategy } from './phantom_ict';
 import { evaluateNyFvgTrendStrategy } from './ny_fvg_trend';
-import { 
-  getRiskConfiguration, 
-  evaluateDailyLossAndKillSwitch, 
+import { calculateDynamicTrailingSL } from './trailing';
+import {
+  getRiskConfiguration,
+  evaluateDailyLossAndKillSwitch,
   calculateDynamicPositionSize,
   calculateSmartLeverage,
-  getISTCycleStartTime
+  getISTCycleStartTime,
 } from '../risk/engine';
-import { BrokerType, OrderRequest } from '../brokers/types';
+import { BrokerType } from '../brokers/types';
+import { loadUserBrokerCredsAsync } from '../brokers/store';
+import { verifyAccessTokenStatusOnly } from '../auth/tokenStorage';
+import { normalizeBrokerPermissionName } from '../auth/requestAuth';
 
 export interface SingleStrategyConfig {
   id: string;
@@ -41,16 +43,16 @@ export interface SingleStrategyConfig {
 }
 
 export const DEFAULT_MASTER_STRATEGY: SingleStrategyConfig = {
-  id: 'strategy-c-6setups',
+  id: 'strategy-default',
   name: 'Strategy C',
   broker_name: 'DELTA',
   symbol: 'BTCUSD',
   timeframe: '5m',
-  is_active: true,
+  is_active: false,
   paper_trading: false,
   params: {
     sl_candle_mode: 'signal_candle',
-    max_trades_per_day: 3,
+    max_trades_per_day: 5,
     lot_size: 1,
     trail_step_points: 10,
     trail_amount_points: 3,
@@ -62,6 +64,28 @@ export const DEFAULT_MASTER_STRATEGY: SingleStrategyConfig = {
     leverage: 10,
   },
 };
+
+interface ParsedTradeMeta {
+  initialSlPrice?: number;
+  trailingMilestones?: number;
+  highestFavorable?: number;
+}
+
+function parseTradeMeta(notes?: string | null): ParsedTradeMeta {
+  if (!notes) return {};
+  const match = String(notes).match(/\[META:(\{.*?\})\]/);
+  if (!match) return {};
+  try {
+    return JSON.parse(match[1]);
+  } catch {
+    return {};
+  }
+}
+
+function buildTradeNotes(userId: string, label: string, meta: ParsedTradeMeta): string {
+  const cleanLabel = label.replace(/\[UID:[^\]]+\]/g, '').replace(/\[META:\{.*?\}\]/g, '').trim();
+  return `[UID:${userId}] ${cleanLabel} [META:${JSON.stringify(meta)}]`;
+}
 
 async function resolveKeyLevels(
   adapter: any,
@@ -78,393 +102,488 @@ async function resolveKeyLevels(
     return { prevHigh, prevLow, prevClose };
   }
 
-  // Attempt to fetch true 1D (daily) candles for exact Yesterday High (PDH), Low (PDL), Close (PDC)
   try {
     const dailyCandles = await adapter.getLatestCandles(symbol, '1d', 5);
     if (dailyCandles && dailyCandles.length >= 2) {
       const yesterday = dailyCandles[dailyCandles.length - 2];
       if (yesterday && yesterday.high > 0 && yesterday.low > 0 && yesterday.close > 0) {
         return {
-          prevHigh: Number(yesterday.high.toFixed(2)),
-          prevLow: Number(yesterday.low.toFixed(2)),
-          prevClose: Number(yesterday.close.toFixed(2)),
+          prevHigh: Number(yesterday.high.toFixed(4)),
+          prevLow: Number(yesterday.low.toFixed(4)),
+          prevClose: Number(yesterday.close.toFixed(4)),
         };
       }
     }
   } catch {}
 
-  // Fallback: derive from 5m candles history
   if (candles && candles.length >= 15) {
     const lookback = candles.slice(0, Math.max(1, candles.length - 10));
-    const highs = lookback.map((c) => c.high);
-    const lows = lookback.map((c) => c.low);
-    prevHigh = Math.max(...highs);
-    prevLow = Math.min(...lows);
+    prevHigh = Math.max(...lookback.map((c) => c.high));
+    prevLow = Math.min(...lookback.map((c) => c.low));
     prevClose = lookback[lookback.length - 1]?.close || currentPrice;
     return {
-      prevHigh: Number(prevHigh.toFixed(2)),
-      prevLow: Number(prevLow.toFixed(2)),
-      prevClose: Number(prevClose.toFixed(2)),
+      prevHigh: Number(prevHigh.toFixed(4)),
+      prevLow: Number(prevLow.toFixed(4)),
+      prevClose: Number(prevClose.toFixed(4)),
     };
   }
 
   return {
-    prevHigh: Number((currentPrice * 1.015).toFixed(2)),
-    prevLow: Number((currentPrice * 0.985).toFixed(2)),
-    prevClose: Number(currentPrice.toFixed(2)),
+    prevHigh: Number((currentPrice * 1.015).toFixed(4)),
+    prevLow: Number((currentPrice * 0.985).toFixed(4)),
+    prevClose: Number(currentPrice.toFixed(4)),
   };
 }
 
-export async function runTradingEngineCycle() {
+async function runSingleUserTradingCycle(userId: string) {
   const supabase = getAdminSupabase();
   const logs: string[] = [];
 
   try {
-    // ------------------------------------------------------------------------
-    // 0. RISK ENGINE & KILL SWITCH EVALUATION
-    // ------------------------------------------------------------------------
-    const riskConfig = await getRiskConfiguration();
-    const riskEval = await evaluateDailyLossAndKillSwitch(
-      riskConfig.walletBalance,
-      riskConfig.maxDailyLossPct
-    );
+    // 0. Access Token Permission Check (skip only for explicit 'ADMIN')
+    if (userId !== 'ADMIN') {
+      const verification = await verifyAccessTokenStatusOnly(userId);
+      if (!verification.valid || !verification.token) {
+        logs.push(`[${userId}] Execution skipped: ${verification.message}`);
+        return { success: false, count: 0, logs };
+      }
 
-    if (riskConfig.killSwitchActive || riskEval.killSwitchTriggered) {
-      const reason = riskConfig.killSwitchReason || `Daily Loss Limit (-${riskConfig.maxDailyLossPct}%) breached`;
-      logs.push(`🚨 KILL SWITCH ACTIVE: Trading halted for today. (${reason})`);
-      return { success: false, killSwitchActive: true, count: 0, logs };
-    }
-
-    // ------------------------------------------------------------------------
-    // 1. FETCH THE SINGLE MASTER STRATEGY CONFIG
-    // ------------------------------------------------------------------------
-    let masterStrategy: SingleStrategyConfig = DEFAULT_MASTER_STRATEGY;
-
-    try {
-      const { data } = await supabase
-        .from('strategies')
-        .select('*')
-        .order('updated_at', { ascending: false })
+      // 1. Fetch User Strategy
+      const { data: stratLog } = await supabase
+        .from('system_logs')
+        .select('metadata')
+        .eq('source', `USER_STRATEGY_${userId}`)
+        .order('timestamp', { ascending: false })
         .limit(1)
         .maybeSingle();
 
-      if (data) {
-        masterStrategy = {
-          id: data.id,
-          name: data.name || DEFAULT_MASTER_STRATEGY.name,
-          broker_name: (data.broker_name as BrokerType) || DEFAULT_MASTER_STRATEGY.broker_name,
-          symbol: data.symbol || DEFAULT_MASTER_STRATEGY.symbol,
-          timeframe: data.timeframe || '5m',
-          is_active: data.is_active !== undefined ? Boolean(data.is_active) : true,
-          paper_trading: false,
-          params: { ...DEFAULT_MASTER_STRATEGY.params, ...(data.parameters || {}) },
+      if (!stratLog?.metadata) {
+        logs.push(`[${userId}] No strategy configured yet.`);
+        return { success: true, count: 0, logs };
+      }
+
+      const raw = stratLog.metadata;
+      const masterStrategy: SingleStrategyConfig = {
+        id: raw.id || `strategy-${userId}`,
+        name: raw.name || 'Strategy C',
+        broker_name: (raw.broker_name as BrokerType) || 'DELTA',
+        symbol: raw.symbol || 'BTCUSD',
+        timeframe: raw.timeframe || '5m',
+        is_active: Boolean(raw.is_active),
+        paper_trading: Boolean(raw.paper_trading),
+        params: { ...DEFAULT_MASTER_STRATEGY.params, ...(raw.parameters || raw.params || {}) },
+      };
+
+      const tokenPerm = verification.token;
+      const normalizedBroker = normalizeBrokerPermissionName(masterStrategy.broker_name);
+      if (tokenPerm.allowed_brokers && !tokenPerm.allowed_brokers.includes(normalizedBroker)) {
+        logs.push(`[${userId}] Broker ${masterStrategy.broker_name} not allowed for this access code.`);
+        return { success: false, count: 0, logs };
+      }
+      if (tokenPerm.allowed_strategies && !tokenPerm.allowed_strategies.includes(masterStrategy.name as any)) {
+        logs.push(`[${userId}] Strategy ${masterStrategy.name} not allowed for this access code.`);
+        return { success: false, count: 0, logs };
+      }
+
+      if (!masterStrategy.is_active) {
+        logs.push(`⚪ ALGO SWITCH OFF: [${masterStrategy.name}] paused for ${userId}.`);
+        return { success: true, count: 0, logs, algoPaused: true };
+      }
+
+      return await executeUserStrategy(userId, masterStrategy, logs);
+    }
+
+    // Admin fallback legacy lookup
+    return { success: true, count: 0, logs: ['Global cron scanned active user cycles.'] };
+  } catch (err: any) {
+    logs.push(`[${userId}] Engine Error: ${err.message}`);
+    return { success: false, error: err.message, logs };
+  }
+}
+
+async function executeUserStrategy(userId: string, masterStrategy: SingleStrategyConfig, logs: string[]) {
+  const supabase = getAdminSupabase();
+
+  // 1. Risk Engine & Kill Switch Check
+  const riskConfig = await getRiskConfiguration(userId);
+  const riskEval = await evaluateDailyLossAndKillSwitch(
+    riskConfig.walletBalance,
+    riskConfig.maxDailyLossPct,
+    userId
+  );
+
+  if (riskConfig.killSwitchActive || riskEval.killSwitchTriggered) {
+    const reason = riskConfig.killSwitchReason || `Daily Loss Limit (-${riskConfig.maxDailyLossPct}%) breached`;
+    logs.push(`🚨 KILL SWITCH ACTIVE (${userId}): Trading halted. (${reason})`);
+    return { success: false, killSwitchActive: true, count: 0, logs };
+  }
+
+  // 2. Load strictly this user's saved broker credentials
+  const userCreds = await loadUserBrokerCredsAsync(userId);
+  const brokerCreds = userCreds[masterStrategy.broker_name];
+  if (!brokerCreds && !masterStrategy.paper_trading) {
+    logs.push(`[${userId}] Broker ${masterStrategy.broker_name} not connected in /brokers. Skipping live execution.`);
+    return { success: false, count: 0, logs };
+  }
+
+  const adapter = getBrokerAdapter(masterStrategy.broker_name, brokerCreds);
+  const targetSymbols: string[] = (masterStrategy.params?.symbols && Array.isArray(masterStrategy.params.symbols) && masterStrategy.params.symbols.length > 0)
+    ? masterStrategy.params.symbols
+    : masterStrategy.symbol.split(',').map((x: string) => x.trim()).filter(Boolean);
+
+  const p = masterStrategy.params;
+  const strategyParams: BreakoutStrategyParams = {
+    slCandleMode: p.sl_candle_mode || 'signal_candle',
+    maxTradesPerDay: p.max_trades_per_day || (masterStrategy.name === 'Strategy C' ? 5 : 3),
+    lotSize: p.lot_size || 50,
+    trailStepPoints: p.trail_step_points || 10,
+    trailAmountPoints: p.trail_amount_points || 3,
+    sessionStart: p.session_start || '09:15',
+    noTradeStart: p.no_trade_start || '11:00',
+    noTradeEnd: p.no_trade_end || '13:00',
+    squareOffTime: p.square_off_time || '15:30',
+  };
+
+  // Load this user's open trades from DB
+  const { data: openTradesRaw } = await supabase
+    .from('trades')
+    .select('*')
+    .eq('status', 'OPEN');
+  const userOpenTrades = (openTradesRaw || []).filter((t: any) => String(t.notes || '').includes(`[UID:${userId}]`));
+
+  const cycleStart = getISTCycleStartTime(1);
+  const { data: todayTradesRaw } = await supabase
+    .from('trades')
+    .select('id, notes')
+    .gte('entry_time', cycleStart.toISOString());
+  let todayTradeCount = (todayTradesRaw || []).filter((t: any) => String(t.notes || '').includes(`[UID:${userId}]`)).length;
+
+  const maxTradesPerDay = strategyParams.maxTradesPerDay;
+  const maxOpenTrades = Math.max(1, riskConfig.maxOpenTrades || 1);
+  const candleCount = masterStrategy.name === 'Strategy C' ? 300 : 100;
+  let actionsCount = 0;
+
+  // Iterate ALL selected symbols (not just index 0!)
+  for (const activeSymbol of targetSymbols) {
+    try {
+      const candles = await adapter.getLatestCandles(activeSymbol, masterStrategy.timeframe || '5m', candleCount);
+      if (!candles || candles.length < 5) {
+        logs.push(`[${masterStrategy.name}] Waiting for candle data for ${activeSymbol}.`);
+        continue;
+      }
+
+      const latestCandle = candles[candles.length - 1];
+      const currentPrice = latestCandle.close;
+      const activeTrade = userOpenTrades.find((t: any) => String(t.symbol).toUpperCase() === activeSymbol.toUpperCase()) || null;
+
+      let activePosState: ActivePositionState | null = null;
+      let existingMeta: ParsedTradeMeta = {};
+
+      if (activeTrade) {
+        existingMeta = parseTradeMeta(activeTrade.notes);
+        const origInitialSl = Number(existingMeta.initialSlPrice || activeTrade.stop_loss);
+        const entryPx = Number(activeTrade.entry_price);
+        const isBuy = activeTrade.side === 'BUY';
+        const currentFavPts = isBuy ? Math.max(0, latestCandle.high - entryPx) : Math.max(0, entryPx - latestCandle.low);
+        const highestFav = Math.max(Number(existingMeta.highestFavorable || 0), currentFavPts);
+
+        activePosState = {
+          tradeId: activeTrade.id,
+          symbol: activeSymbol,
+          side: activeTrade.side as 'BUY' | 'SELL',
+          entryPrice: entryPx,
+          initialSlPrice: origInitialSl,
+          initialSlPoints: Math.abs(entryPx - origInitialSl),
+          initialTargetPrice: Number(activeTrade.take_profit),
+          currentSlPrice: Number(activeTrade.stop_loss),
+          currentTargetPrice: Number(activeTrade.take_profit),
+          trailingMilestones: Number(existingMeta.trailingMilestones || 0),
+          highestFavorablePoints: highestFav,
+          entryTime: activeTrade.entry_time,
         };
       }
-    } catch (dbErr: any) {
-      console.warn('Could not read custom strategy from DB, using master defaults:', dbErr.message);
-    }
 
-    if (!masterStrategy.is_active) {
-      logs.push(`⚪ ALGO SWITCH IS OFF: Master strategy [${masterStrategy.name}] is currently PAUSED. Turn switch ON from Dashboard to resume automated trading.`);
-      return { success: true, count: 0, logs, algoPaused: true };
-    }
+      const levels = await resolveKeyLevels(adapter, activeSymbol, candles, currentPrice, masterStrategy.params);
+      let evalRes;
 
-    // ------------------------------------------------------------------------
-    // 2. FETCH 5M CANDLE FEED & CONNECT ADAPTER
-    // ------------------------------------------------------------------------
-    let brokerCreds: any = undefined;
-    try {
-      const credsDir = path.join(process.cwd(), 'data');
-      const credsFile = path.join(credsDir, 'broker_creds.json');
-      if (fs.existsSync(credsFile)) {
-        const parsed = JSON.parse(fs.readFileSync(credsFile, 'utf-8'));
-        brokerCreds = parsed[masterStrategy.broker_name];
-      }
-      if (!brokerCreds && fs.existsSync(credsDir)) {
-        const userCredFiles = fs.readdirSync(credsDir).filter(f => f.startsWith('broker_creds_') && f.endsWith('.json'));
-        for (const uf of userCredFiles) {
-          try {
-            const up = JSON.parse(fs.readFileSync(path.join(credsDir, uf), 'utf-8'));
-            if (up && up[masterStrategy.broker_name]) {
-              brokerCreds = up[masterStrategy.broker_name];
-              break;
-            }
-          } catch {}
-        }
-      }
-    } catch {}
-
-    const adapter = getBrokerAdapter(masterStrategy.broker_name, brokerCreds);
-    
-    // Support multiple instruments scanner (BTC, ETH, SOL, XRP)
-    const targetSymbols: string[] = (masterStrategy.params?.symbols && Array.isArray(masterStrategy.params.symbols) && masterStrategy.params.symbols.length > 0)
-      ? masterStrategy.params.symbols
-      : masterStrategy.symbol.split(',').map((x: string) => x.trim()).filter(Boolean);
-    const activeSymbol = targetSymbols[0] || 'BTCUSD';
-
-    const candleCount = masterStrategy.name === 'Strategy C' ? 300 : 100;
-    const candles = await adapter.getLatestCandles(activeSymbol, masterStrategy.timeframe || '5m', candleCount);
-
-    if (candles.length < 5) {
-      logs.push(`[${masterStrategy.name}] Waiting for 5m candle data for ${activeSymbol} (${candles.length}/5 candles).`);
-      return { success: true, count: 1, logs };
-    }
-
-    const currentPrice = candles[candles.length - 1].close;
-
-    // Check open trade for this strategy
-    const { data: openTrades } = await supabase
-      .from('trades')
-      .select('*')
-      .eq('status', 'OPEN');
-
-    const activeTrade = openTrades && openTrades.length > 0 ? openTrades[0] : null;
-
-    // ------------------------------------------------------------------------
-    // 3. KEY LEVELS (PREV HIGH [PDH], PREV LOW [PDL], PREV CLOSE [PDC])
-    // ------------------------------------------------------------------------
-    const levels: KeyLevels = await resolveKeyLevels(
-      adapter,
-      activeSymbol,
-      candles,
-      currentPrice,
-      masterStrategy.params
-    );
-
-    const p = masterStrategy.params;
-    const strategyParams: BreakoutStrategyParams = {
-      slCandleMode: p.sl_candle_mode || 'signal_candle',
-      maxTradesPerDay: p.max_trades_per_day || 3,
-      lotSize: p.lot_size || 50,
-      trailStepPoints: p.trail_step_points || 10,
-      trailAmountPoints: p.trail_amount_points || 3,
-      sessionStart: p.session_start || '09:15',
-      noTradeStart: p.no_trade_start || '11:00',
-      noTradeEnd: p.no_trade_end || '13:00',
-      squareOffTime: p.square_off_time || '15:30',
-    };
-
-    let activePosState: ActivePositionState | null = null;
-    if (activeTrade) {
-      activePosState = {
-        tradeId: activeTrade.id,
-        symbol: masterStrategy.symbol,
-        side: activeTrade.side as 'BUY' | 'SELL',
-        entryPrice: Number(activeTrade.entry_price),
-        initialSlPrice: Number(activeTrade.stop_loss),
-        initialSlPoints: Math.abs(Number(activeTrade.entry_price) - Number(activeTrade.stop_loss)),
-        initialTargetPrice: Number(activeTrade.take_profit),
-        currentSlPrice: Number(activeTrade.stop_loss),
-        currentTargetPrice: Number(activeTrade.take_profit),
-        trailingMilestones: activeTrade.metadata?.trailingMilestones || 0,
-        highestFavorablePoints: activeTrade.metadata?.highestFavorable || 0,
-        entryTime: activeTrade.entry_time,
-      };
-    }
-
-    // ------------------------------------------------------------------------
-    // 4. EVALUATE SETUP (Strategy B: Phantom SMC+ICT | Strategy C: NY FVG Trend | Strategy A: 6 Setups)
-    // ------------------------------------------------------------------------
-    let evalRes;
-    if (masterStrategy.name === 'Strategy B') {
-      evalRes = evaluatePhantomICTStrategy(
-        candles,
-        activePosState,
-        currentPrice,
-        {
+      if (masterStrategy.name === 'Strategy B') {
+        evalRes = evaluatePhantomICTStrategy(candles, activePosState, currentPrice, {
           riskRewardRatio: 3.5,
           breakevenTriggerRR: 1.5,
           trailTriggerRR: 2.5,
-          maxTradesPerDay: strategyParams.maxTradesPerDay || 3,
-        }
-      );
-    } else if (masterStrategy.name === 'Strategy C') {
-      evalRes = evaluateNyFvgTrendStrategy(
-        candles,
-        activePosState,
-        currentPrice,
-        {
+          maxTradesPerDay,
+        });
+      } else if (masterStrategy.name === 'Strategy C') {
+        evalRes = evaluateNyFvgTrendStrategy(candles, activePosState, currentPrice, {
           riskRewardRatio: 3.0,
-          maxTradesPerDay: strategyParams.maxTradesPerDay || 5,
-        }
-      );
-    } else {
-      evalRes = evaluatePrevDayBreakout(
-        candles,
-        levels,
-        strategyParams,
-        activePosState,
-        currentPrice
-      );
-    }
-
-    // 4.1 EXIT TRIGGERS (SL Hit, 1:3 Target Hit, or 15:30 Force Square-Off)
-    if (activeTrade && evalRes.exitSignal?.shouldExit) {
-      const exitReason = evalRes.exitSignal.reason || 'MANUAL_EXIT';
-      const exitPrice = evalRes.exitSignal.exitPrice || currentPrice;
-      const entryPrice = Number(activeTrade.entry_price);
-      const qty = Number(activeTrade.quantity);
-
-      const isBuy = activeTrade.side === 'BUY';
-      const pnl = isBuy ? (exitPrice - entryPrice) * qty : (entryPrice - exitPrice) * qty;
-      const pnlPct = (pnl / (entryPrice * qty)) * 100;
-      const exitSide = isBuy ? 'SELL' : 'BUY';
-
-      await adapter.placeOrder({
-        symbol: masterStrategy.symbol,
-        side: exitSide,
-        quantity: qty,
-        orderType: 'MARKET',
-        paperTrade: masterStrategy.paper_trading,
-      });
-
-      await supabase
-        .from('trades')
-        .update({
-          status: 'CLOSED',
-          exit_price: exitPrice,
-          exit_time: new Date().toISOString(),
-          pnl: Number(pnl.toFixed(2)),
-          pnl_percentage: Number(pnlPct.toFixed(2)),
-          notes: `Closed via ${exitReason} @ ${exitPrice}`,
-        })
-        .eq('id', activeTrade.id);
-
-      await supabase.from('system_logs').insert({
-        level: 'TRADE_SIGNAL',
-        source: `EXIT_${masterStrategy.broker_name}`,
-        message: `[${masterStrategy.name}] POSITION CLOSED: ${exitReason} for ${masterStrategy.symbol} @ ${exitPrice} | P&L: ₹${pnl.toFixed(2)} (${pnlPct.toFixed(2)}%)`,
-        metadata: { exitReason, exitPrice, pnl },
-      });
-
-      logs.push(`EXIT: Closed position via ${exitReason} @ ${exitPrice} (P&L: ₹${pnl.toFixed(2)})`);
-      return { success: true, count: 1, logs };
-    }
-
-    // 4.2 STEP TRAILING UPDATE (+3 pts SL & Target for every +10 pts favorable)
-    if (activeTrade && evalRes.trailingUpdate) {
-      const { newSl, newTarget, milestone, pointsTrailed } = evalRes.trailingUpdate;
-
-      await supabase
-        .from('trades')
-        .update({
-          stop_loss: newSl,
-          take_profit: newTarget,
-          notes: `Trailed SL to ${newSl}, Target to ${newTarget} (Milestone #${milestone})`,
-        })
-        .eq('id', activeTrade.id);
-
-      await supabase.from('system_logs').insert({
-        level: 'INFO',
-        source: 'TRAILING_ENGINE',
-        message: `[${masterStrategy.name}] TRAILING STEP #${milestone}: Trailed SL by +${pointsTrailed} pts to ${newSl}, Target to ${newTarget}`,
-        metadata: evalRes.trailingUpdate,
-      });
-
-      logs.push(`TRAIL: Step #${milestone} reached! Trailed SL to ${newSl}, Target to ${newTarget}`);
-      return { success: true, count: 1, logs };
-    }
-
-    // 4.25 CHECK MAX TRADES PER DAY LIMIT (Default: 3, resets at 01:00 AM IST)
-    const maxTradesPerDay = masterStrategy.params?.max_trades_per_day || 3;
-    const cycleStart = getISTCycleStartTime(1);
-
-    const { data: todayTrades } = await supabase
-      .from('trades')
-      .select('id')
-      .gte('entry_time', cycleStart.toISOString());
-
-    if (todayTrades && todayTrades.length >= maxTradesPerDay) {
-      logs.push(`[${masterStrategy.name}] Daily maximum trades limit (${maxTradesPerDay}) reached for current cycle (since 01:00 AM IST).`);
-      return { success: true, count: 0, logs };
-    }
-
-    // 4.3 ENTRY SIGNAL TRIGGER (5m Green breakout -> Buy at High | 5m Red breakout -> Sell at Low)
-    if (!activeTrade && evalRes.signal) {
-      const signal = evalRes.signal;
-      const entryPrice = evalRes.entryPrice || currentPrice;
-      const stopLoss = evalRes.stopLoss || 0;
-      const takeProfit = evalRes.target || 0;
-      const slPoints = evalRes.slPoints || Math.abs(entryPrice - stopLoss);
-
-      // Smart Leverage calculation based on live wallet balance & Stop Loss distance
-      const isManual = String(p.leverage_mode || '').toUpperCase() === 'MANUAL';
-      let appliedLeverage: number;
-      let levTag = '';
-
-      if (isManual) {
-        appliedLeverage = Math.max(1, Math.min(100, Number(p.leverage) || 10));
-        levTag = `Manual Leverage: ${appliedLeverage}x`;
+          maxTradesPerDay,
+        });
       } else {
-        const smart = calculateSmartLeverage(
-          riskConfig.walletBalance,
-          entryPrice,
-          stopLoss,
-          masterStrategy.broker_name,
-          activeSymbol
-        );
-        appliedLeverage = smart.leverage;
-        levTag = smart.reason;
+        evalRes = evaluatePrevDayBreakout(candles, levels, strategyParams, activePosState, currentPrice);
       }
 
-      // Dynamic Lot Sizing based on risk % and SL distance in points
-      const sizing = calculateDynamicPositionSize(
-        riskConfig.walletBalance,
-        riskConfig.perTradeRiskPct,
-        slPoints,
-        activeSymbol,
-        masterStrategy.broker_name
-      );
+      // 4.1 EXIT TRIGGER
+      if (activeTrade && activePosState && evalRes.exitSignal?.shouldExit) {
+        const exitReason = evalRes.exitSignal.reason || 'MANUAL_EXIT';
+        const exitPrice = evalRes.exitSignal.exitPrice || currentPrice;
+        const entryPrice = Number(activeTrade.entry_price);
+        const qty = Number(activeTrade.quantity);
+        const isBuy = activeTrade.side === 'BUY';
+        const exitSide = isBuy ? 'SELL' : 'BUY';
 
-      const orderResult = await adapter.placeOrder({
-        symbol: activeSymbol,
-        side: signal,
-        quantity: sizing.quantity,
-        orderType: 'MARKET',
-        price: entryPrice,
-        stopLoss,
-        takeProfit,
-        paperTrade: masterStrategy.paper_trading,
-        leverage: appliedLeverage,
-      });
-
-      if (orderResult.success) {
-        const setupTag = evalRes.setupName ? `[${evalRes.setupName}]` : '[Breakout Engine]';
-        await supabase.from('trades').insert({
-          strategy_id: masterStrategy.id,
-          broker_name: masterStrategy.broker_name,
+        const exitOrder = await adapter.placeOrder({
           symbol: activeSymbol,
-          side: signal,
-          quantity: sizing.quantity,
-          entry_price: entryPrice,
-          stop_loss: stopLoss,
-          take_profit: takeProfit,
-          status: 'OPEN',
-          paper_trade: masterStrategy.paper_trading,
-          broker_order_id: orderResult.orderId,
-          notes: `${setupTag} ${evalRes.signalReason} | Dynamic Qty: ${sizing.quantity} | ${levTag} (Risk: ₹${sizing.effectiveRisk})`,
+          side: exitSide,
+          quantity: qty,
+          orderType: 'MARKET',
+          paperTrade: masterStrategy.paper_trading,
         });
+
+        if (!exitOrder.success) {
+          logs.push(`⚠️ EXIT ORDER FAILED for ${activeSymbol}: ${exitOrder.message}`);
+          continue;
+        }
+
+        const settledExit = exitOrder.price > 0 ? exitOrder.price : exitPrice;
+        const pnl = isBuy ? (settledExit - entryPrice) * qty : (entryPrice - settledExit) * qty;
+        const pnlPct = entryPrice > 0 && qty > 0 ? (pnl / (entryPrice * qty)) * 100 : 0;
+
+        await supabase
+          .from('trades')
+          .update({
+            status: 'CLOSED',
+            exit_price: settledExit,
+            exit_time: new Date().toISOString(),
+            pnl: Number(pnl.toFixed(2)),
+            pnl_percentage: Number(pnlPct.toFixed(2)),
+            notes: buildTradeNotes(userId, `Closed via ${exitReason} @ ${settledExit}`, existingMeta),
+          })
+          .eq('id', activeTrade.id);
 
         await supabase.from('system_logs').insert({
           level: 'TRADE_SIGNAL',
-          source: `ENGINE_${masterStrategy.broker_name}`,
-          message: `[${masterStrategy.name}] ${setupTag} ENTRY TRIGGERED: ${signal} ${sizing.quantity} ${activeSymbol} @ ${entryPrice} (SL: ${stopLoss}, 1:3 TP: ${takeProfit}) | Risk: ₹${sizing.effectiveRisk}`,
-          metadata: { orderResult, sizing, evalRes, levels },
+          source: `EXIT_${masterStrategy.broker_name}`,
+          message: `[${userId}] [${masterStrategy.name}] CLOSED ${activeSymbol}: ${exitReason} @ ${settledExit} | P&L: ₹${pnl.toFixed(2)}`,
+          metadata: { userId, activeSymbol, exitReason, exitPrice: settledExit, pnl },
         });
 
-        logs.push(`SUCCESS: Placed ${signal} order (${sizing.quantity} qty) @ ${entryPrice} via ${setupTag}`);
-        return { success: true, count: 1, logs };
+        logs.push(`EXIT ${activeSymbol}: ${exitReason} @ ${settledExit} (P&L: ₹${pnl.toFixed(2)})`);
+        actionsCount++;
+        continue;
+      }
+
+      // 4.2 TRAILING SL UPDATE (+35% SL trail at every +100% 1R move using preserved original initialSlPrice)
+      if (activeTrade && activePosState) {
+        let trailUpdate = evalRes.trailingUpdate;
+        if (!trailUpdate) {
+          const isBuy = activePosState.side === 'BUY';
+          const favPrice = isBuy
+            ? activePosState.entryPrice + (activePosState.highestFavorablePoints || 0)
+            : activePosState.entryPrice - (activePosState.highestFavorablePoints || 0);
+          const dynTrail = calculateDynamicTrailingSL(
+            isBuy,
+            activePosState.entryPrice,
+            activePosState.initialSlPrice,
+            activePosState.currentSlPrice,
+            favPrice
+          );
+          if (dynTrail.shouldTrail) {
+            trailUpdate = {
+              newSl: dynTrail.newSl,
+              newTarget: activePosState.currentTargetPrice,
+              milestone: dynTrail.milestone,
+              pointsTrailed: dynTrail.pointsTrailed,
+            };
+          }
+        }
+
+        const updatedMeta: ParsedTradeMeta = {
+          initialSlPrice: activePosState.initialSlPrice,
+          highestFavorable: activePosState.highestFavorablePoints,
+          trailingMilestones: trailUpdate ? trailUpdate.milestone : activePosState.trailingMilestones,
+        };
+
+        if (trailUpdate) {
+          await supabase
+            .from('trades')
+            .update({
+              stop_loss: trailUpdate.newSl,
+              take_profit: trailUpdate.newTarget,
+              notes: buildTradeNotes(userId, `Trailed SL to ${trailUpdate.newSl} (Milestone #${trailUpdate.milestone})`, updatedMeta),
+            })
+            .eq('id', activeTrade.id);
+
+          await supabase.from('system_logs').insert({
+            level: 'INFO',
+            source: 'TRAILING_ENGINE',
+            message: `[${userId}] [${masterStrategy.name}] TRAILING #${trailUpdate.milestone} (${activeSymbol}): SL trailed by +${trailUpdate.pointsTrailed} pts to ${trailUpdate.newSl}`,
+            metadata: { userId, activeSymbol, ...trailUpdate },
+          });
+
+          logs.push(`TRAIL ${activeSymbol}: Milestone #${trailUpdate.milestone} -> SL ${trailUpdate.newSl}`);
+          actionsCount++;
+        } else if ((activePosState.highestFavorablePoints || 0) > Number(existingMeta.highestFavorable || 0)) {
+          await supabase
+            .from('trades')
+            .update({
+              notes: buildTradeNotes(userId, `Tracking Peak Favorable`, updatedMeta),
+            })
+            .eq('id', activeTrade.id);
+        }
+        continue;
+      }
+
+      // 4.3 CHECK LIMITS BEFORE NEW ENTRY
+      const effectiveMaxDaily = maxTradesPerDay ?? 3;
+      if (todayTradeCount >= effectiveMaxDaily) {
+        logs.push(`[${activeSymbol}] Daily max trades limit (${effectiveMaxDaily}) reached.`);
+        continue;
+      }
+      if (userOpenTrades.length >= maxOpenTrades) {
+        logs.push(`[${activeSymbol}] Max open positions limit (${maxOpenTrades}) reached.`);
+        continue;
+      }
+
+      // 4.4 ENTRY SIGNAL
+      if (!activeTrade && evalRes.signal) {
+        const signal = evalRes.signal;
+        const entryPrice = evalRes.entryPrice || currentPrice;
+        const stopLoss = evalRes.stopLoss || 0;
+        const takeProfit = evalRes.target || 0;
+        const slPoints = evalRes.slPoints || Math.abs(entryPrice - stopLoss);
+
+        const isManual = String(p.leverage_mode || '').toUpperCase() === 'MANUAL';
+        let appliedLeverage: number;
+        let levTag = '';
+
+        if (isManual) {
+          appliedLeverage = Math.max(1, Math.min(100, Number(p.leverage) || 10));
+          levTag = `Manual ${appliedLeverage}x`;
+        } else {
+          const smart = calculateSmartLeverage(
+            riskConfig.walletBalance,
+            entryPrice,
+            stopLoss,
+            masterStrategy.broker_name,
+            activeSymbol
+          );
+          appliedLeverage = smart.leverage;
+          levTag = smart.reason;
+        }
+
+        const sizing = calculateDynamicPositionSize(
+          riskConfig.walletBalance,
+          riskConfig.perTradeRiskPct,
+          slPoints,
+          activeSymbol,
+          masterStrategy.broker_name
+        );
+
+        const orderResult = await adapter.placeOrder({
+          symbol: activeSymbol,
+          side: signal,
+          quantity: sizing.quantity,
+          orderType: 'MARKET',
+          price: entryPrice,
+          stopLoss,
+          takeProfit,
+          paperTrade: masterStrategy.paper_trading,
+          leverage: appliedLeverage,
+        });
+
+        if (orderResult.success) {
+          const setupTag = evalRes.setupName ? `[${evalRes.setupName}]` : `[${masterStrategy.name}]`;
+          const filledPrice = orderResult.price > 0 ? orderResult.price : entryPrice;
+          const initialMeta: ParsedTradeMeta = {
+            initialSlPrice: stopLoss,
+            trailingMilestones: 0,
+            highestFavorable: 0,
+          };
+
+          const { data: inserted } = await supabase.from('trades').insert({
+            strategy_id: masterStrategy.id,
+            broker_name: masterStrategy.broker_name,
+            symbol: activeSymbol,
+            side: signal,
+            quantity: orderResult.quantity || sizing.quantity,
+            entry_price: filledPrice,
+            stop_loss: stopLoss,
+            take_profit: takeProfit,
+            status: 'OPEN',
+            paper_trade: masterStrategy.paper_trading,
+            broker_order_id: orderResult.orderId,
+            notes: buildTradeNotes(userId, `${setupTag} ${evalRes.signalReason} | ${levTag}`, initialMeta),
+          }).select().maybeSingle();
+
+          if (inserted) userOpenTrades.push(inserted);
+          todayTradeCount++;
+
+          await supabase.from('system_logs').insert({
+            level: 'TRADE_SIGNAL',
+            source: `ENGINE_${masterStrategy.broker_name}`,
+            message: `[${userId}] [${masterStrategy.name}] ${setupTag} ENTRY: ${signal} ${sizing.quantity} ${activeSymbol} @ ${filledPrice} (SL: ${stopLoss}, TP: ${takeProfit}) | Risk: ₹${sizing.effectiveRisk}`,
+            metadata: { userId, orderResult, sizing, evalRes },
+          });
+
+          logs.push(`ENTRY ${activeSymbol}: ${signal} ${sizing.quantity} @ ${filledPrice}`);
+          actionsCount++;
+        } else {
+          logs.push(`⚠️ ENTRY REJECTED ${activeSymbol}: ${orderResult.message}`);
+        }
+      } else {
+        const statusNote = evalRes.pendingSetup
+          ? `Waiting @ ${evalRes.pendingSetup.triggerPrice}`
+          : (evalRes.blockReason || 'Scanning');
+        logs.push(`[${activeSymbol}] Price: ${currentPrice} | ${statusNote}`);
+      }
+    } catch (symErr: any) {
+      logs.push(`[${activeSymbol}] Scan error: ${symErr.message}`);
+    }
+  }
+
+  return { success: true, count: actionsCount, logs };
+}
+
+export async function runTradingEngineCycle(targetUserId?: string) {
+  if (targetUserId && targetUserId !== 'ADMIN') {
+    return await runSingleUserTradingCycle(targetUserId);
+  }
+
+  // Cron sweep: find all unique active user strategies recorded in system_logs
+  const supabase = getAdminSupabase();
+  const aggregatedLogs: string[] = [];
+  let totalCount = 0;
+
+  try {
+    const { data: stratLogs } = await supabase
+      .from('system_logs')
+      .select('source, metadata, timestamp')
+      .like('source', 'USER_STRATEGY_%')
+      .order('timestamp', { ascending: false })
+      .limit(100);
+
+    const latestByUser = new Map<string, any>();
+    for (const row of stratLogs || []) {
+      const uid = String(row.source).replace('USER_STRATEGY_', '');
+      if (!latestByUser.has(uid) && row.metadata) {
+        latestByUser.set(uid, row.metadata);
       }
     }
 
-    const statusNote = evalRes.pendingSetup
-      ? `[${evalRes.pendingSetup.setupName}] Waiting for trigger @ ${evalRes.pendingSetup.triggerPrice}`
-      : (evalRes.blockReason || 'SCANNING 5M FEED');
+    for (const [uid, meta] of Array.from(latestByUser.entries())) {
+      if (meta?.is_active) {
+        const res = await runSingleUserTradingCycle(uid);
+        totalCount += res.count || 0;
+        aggregatedLogs.push(...(res.logs || []));
+      }
+    }
 
-    logs.push(`[${masterStrategy.name}] Price: ${currentPrice} | Levels: PDH ${levels.prevHigh}, PDL ${levels.prevLow}, PDC ${levels.prevClose} | Status: ${statusNote} | Position: ${activeTrade ? 'ACTIVE' : 'NONE'}`);
-    return { success: true, count: 1, logs };
+    if (latestByUser.size === 0) {
+      aggregatedLogs.push('Cron cycle idle: No active user strategies configured.');
+    }
+
+    return { success: true, count: totalCount, logs: aggregatedLogs };
   } catch (err: any) {
-    logs.push(`Engine Error: ${err.message}`);
-    return { success: false, error: err.message, logs };
+    return { success: false, count: 0, error: err.message, logs: [`Cron error: ${err.message}`] };
   }
 }

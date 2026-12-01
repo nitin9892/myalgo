@@ -9,6 +9,9 @@ module.exports = {
   theme: {
     extend: {
       colors: {
+        slate: {
+          850: '#161e2e',
+        },
         brand: {
           50: '#f0fdf4',
           100: '#dcfce7',

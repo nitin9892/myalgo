@@ -45,7 +45,8 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
   useEffect(() => {
     const checkKill = () => {
       try {
-        const item = localStorage.getItem('myalgo_kill_switch');
+        const tok = (localStorage.getItem('myalgo_access_token') || 'DEFAULT').trim().toUpperCase();
+        const item = localStorage.getItem(`myalgo_kill_switch_${tok}`) || localStorage.getItem('myalgo_kill_switch');
         if (item) {
           const parsed = JSON.parse(item);
           setKillSwitchActive(!!parsed.active);
@@ -64,6 +65,14 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
     };
   }, []);
 
+  const getTokenHeader = () => {
+    const token = typeof window !== 'undefined' ? localStorage.getItem('myalgo_access_token') || '' : '';
+    return {
+      'Content-Type': 'application/json',
+      'x-access-token': token,
+    };
+  };
+
   const handleSignOut = async () => {
     const confirmed = await showConfirm({
       title: 'Sign Out / Switch Access Code',
@@ -74,12 +83,14 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
     if (!confirmed) return;
 
     localStorage.removeItem('myalgo_access_token');
+    localStorage.removeItem('myalgo_access_permissions');
     document.cookie = 'myalgo_access_token=; Path=/; Expires=Thu, 01 Jan 1970 00:00:01 GMT;';
     window.location.reload();
   };
 
   const handleLockTerminal = () => {
     localStorage.removeItem('myalgo_access_token');
+    localStorage.removeItem('myalgo_access_permissions');
     document.cookie = 'myalgo_access_token=; Path=/; Expires=Thu, 01 Jan 1970 00:00:01 GMT;';
     window.location.reload();
   };
@@ -87,21 +98,23 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
   const handleTriggerKillSwitch = async () => {
     const confirmed = await showConfirm({
       title: 'EMERGENCY KILL SWITCH',
-      message: 'Immediately close all open trades, square off all positions across all brokers, and freeze trading engine?',
+      message: 'Immediately close all open trades, square off all active positions, and freeze your trading engine?',
       type: 'danger',
       confirmText: 'TRIGGER KILL SWITCH',
     });
     if (!confirmed) return;
 
     const reason = 'Manual emergency kill switch triggered by user';
+    const tok = (localStorage.getItem('myalgo_access_token') || 'DEFAULT').trim().toUpperCase();
     try {
-      localStorage.setItem('myalgo_kill_switch', JSON.stringify({ active: true, reason, timestamp: Date.now() }));
+      localStorage.setItem(`myalgo_kill_switch_${tok}`, JSON.stringify({ active: true, reason, timestamp: Date.now() }));
+      window.dispatchEvent(new Event('storage'));
     } catch {}
     setKillSwitchActive(true);
     try {
       await fetch('/api/risk', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getTokenHeader(),
         body: JSON.stringify({ triggerEmergencyKill: true }),
       });
       await showAlert({
@@ -122,14 +135,17 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
     });
     if (!confirmed) return;
 
+    const tok = (localStorage.getItem('myalgo_access_token') || 'DEFAULT').trim().toUpperCase();
     try {
+      localStorage.removeItem(`myalgo_kill_switch_${tok}`);
       localStorage.removeItem('myalgo_kill_switch');
+      window.dispatchEvent(new Event('storage'));
     } catch {}
     setKillSwitchActive(false);
     try {
       await fetch('/api/risk', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getTokenHeader(),
         body: JSON.stringify({ resetKillSwitch: true }),
       });
       await showAlert({
@@ -154,7 +170,7 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
               <h1 className="font-bold text-lg text-white tracking-wide">MyAlgo</h1>
               <p className="text-xs text-emerald-400 font-medium flex items-center gap-1">
                 <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-                Live Crypto Engine
+                Autonomous Engine
               </p>
             </div>
           </div>

@@ -3,50 +3,65 @@ import { getAdminSupabase } from '@/lib/supabase';
 import { getBrokerAdapter } from '@/lib/brokers';
 import { BrokerType, OrderRequest } from '@/lib/brokers/types';
 import { getISTCycleStartTime } from '@/lib/risk/engine';
+import { requireAuthorizedUser } from '@/lib/auth/requestAuth';
+import { loadUserBrokerCredsAsync, resolveUnmaskedCredentials } from '@/lib/brokers/store';
 
 export const dynamic = 'force-dynamic';
 
+function belongsToUser(trade: any, userId: string, isAdmin: boolean): boolean {
+  if (isAdmin) return true;
+  const notes = String(trade?.notes || '');
+  return notes.includes(`[UID:${userId}]`);
+}
+
 export async function GET(request: Request) {
   try {
+    const auth = await requireAuthorizedUser(request);
+    if (!auth.authorized) {
+      return NextResponse.json({ success: false, message: auth.error || 'Unauthorized' }, { status: 401 });
+    }
+
     const supabase = getAdminSupabase();
 
-    // Fetch open positions
-    const { data: openTrades, error: openErr } = await supabase
+    const { data: openTradesRaw, error: openErr } = await supabase
       .from('trades')
       .select('*')
       .eq('status', 'OPEN')
-      .order('entry_time', { ascending: false });
+      .order('entry_time', { ascending: false })
+      .limit(100);
 
     if (openErr) {
       console.error('Error fetching open trades:', openErr);
     }
 
-    // Fetch recent closed trades
-    const { data: closedTrades, error: closedErr } = await supabase
+    const { data: closedTradesRaw, error: closedErr } = await supabase
       .from('trades')
       .select('*')
       .eq('status', 'CLOSED')
       .order('entry_time', { ascending: false })
-      .limit(20);
+      .limit(100);
 
     if (closedErr) {
       console.error('Error fetching closed trades:', closedErr);
     }
 
-    // Calculate Today Realized P&L & Win Rate (Daily cycle resets at 01:00 AM IST)
-    const cycleStart = getISTCycleStartTime(1);
+    const openTrades = (openTradesRaw || []).filter((t) => belongsToUser(t, auth.userId, auth.isAdmin));
+    const closedTrades = (closedTradesRaw || []).filter((t) => belongsToUser(t, auth.userId, auth.isAdmin)).slice(0, 20);
 
-    const { data: todayTrades } = await supabase
+    const cycleStart = getISTCycleStartTime(1);
+    const { data: todayTradesRaw } = await supabase
       .from('trades')
-      .select('pnl, status')
-      .gte('entry_time', cycleStart.toISOString())
+      .select('pnl, status, notes, exit_time, entry_time')
+      .or(`entry_time.gte.${cycleStart.toISOString()},exit_time.gte.${cycleStart.toISOString()}`)
       .eq('status', 'CLOSED');
+
+    const todayTrades = (todayTradesRaw || []).filter((t) => belongsToUser(t, auth.userId, auth.isAdmin));
 
     let todayPnl = 0;
     let winningTrades = 0;
-    let totalClosed = (todayTrades || []).length;
+    const totalClosed = todayTrades.length;
 
-    (todayTrades || []).forEach((t: any) => {
+    todayTrades.forEach((t: any) => {
       const pnl = Number(t.pnl || 0);
       todayPnl += pnl;
       if (pnl > 0) winningTrades++;
@@ -56,13 +71,14 @@ export async function GET(request: Request) {
 
     return NextResponse.json({
       success: true,
-      openPositions: openTrades || [],
-      recentTrades: closedTrades || [],
+      userId: auth.userId,
+      openPositions: openTrades,
+      recentTrades: closedTrades,
       stats: {
-        todayPnl,
+        todayPnl: Number(todayPnl.toFixed(2)),
         winRate,
         totalClosedToday: totalClosed,
-        openCount: (openTrades || []).length,
+        openCount: openTrades.length,
         cycleStartTime: cycleStart.toISOString(),
         cycleResetTime: '01:00 AM IST',
       },
@@ -74,57 +90,96 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    const { action, tradeId, broker, symbol, side, quantity, exitPrice, credentials } = await request.json();
+    const body = await request.json();
+    const auth = await requireAuthorizedUser(request, body);
+    if (!auth.authorized) {
+      return NextResponse.json({ success: false, message: auth.error || 'Unauthorized' }, { status: 401 });
+    }
+
+    const { action, tradeId, broker, symbol, side, quantity, exitPrice, credentials } = body;
 
     if (action === 'SQUARE_OFF') {
       const supabase = getAdminSupabase();
-      
-      // Determine reverse side for square-off
-      const reverseSide = side?.toUpperCase() === 'BUY' ? 'SELL' : 'BUY';
 
-      // If credentials provided, execute real square-off with broker
-      let brokerOrderResult: any = { success: true, message: 'Simulated Square-off' };
-      if (broker && credentials) {
+      let existingTrade: any = null;
+      if (tradeId) {
+        const { data } = await supabase.from('trades').select('*').eq('id', tradeId).maybeSingle();
+        existingTrade = data;
+        if (existingTrade && !belongsToUser(existingTrade, auth.userId, auth.isAdmin)) {
+          return NextResponse.json({ success: false, message: 'Forbidden: Trade does not belong to your account.' }, { status: 403 });
+        }
+      }
+
+      const targetBroker = existingTrade?.broker_name || broker;
+      const targetSymbol = existingTrade?.symbol || symbol || 'UNKNOWN';
+      const targetSide = existingTrade?.side || side || 'BUY';
+      const targetQty = Number(existingTrade?.quantity || quantity || 1);
+      const isPaper = Boolean(existingTrade?.paper_trade);
+      const reverseSide = targetSide.toUpperCase() === 'BUY' ? 'SELL' : 'BUY';
+
+      const savedCreds = await loadUserBrokerCredsAsync(auth.userId);
+      const effectiveCreds = resolveUnmaskedCredentials(credentials, targetBroker ? savedCreds[targetBroker] : undefined);
+
+      let brokerOrderResult: any = { success: true, status: 'FILLED', price: exitPrice || 0, message: 'Square-off executed' };
+      if (targetBroker && !isPaper) {
         try {
-          const adapter = getBrokerAdapter(broker as BrokerType, credentials);
+          const adapter = getBrokerAdapter(targetBroker as BrokerType, effectiveCreds);
           const orderReq: OrderRequest = {
-            symbol: symbol || 'UNKNOWN',
+            symbol: targetSymbol,
             side: reverseSide as 'BUY' | 'SELL',
-            quantity: Number(quantity) || 1,
+            quantity: targetQty,
             orderType: 'MARKET',
             paperTrade: false,
           };
           brokerOrderResult = await adapter.placeOrder(orderReq);
+          if (!brokerOrderResult.success) {
+            return NextResponse.json({
+              success: false,
+              message: brokerOrderResult.message || 'Broker rejected square-off order',
+              result: brokerOrderResult,
+            }, { status: 502 });
+          }
         } catch (brokerErr: any) {
-          console.warn('Broker square-off warning:', brokerErr.message);
+          return NextResponse.json({
+            success: false,
+            message: `Broker square-off failed: ${brokerErr.message}`,
+          }, { status: 502 });
         }
       }
 
-      // Update trade in database
-      const finalExitPrice = exitPrice || brokerOrderResult.price || 0;
-      
+      const entryPx = Number(existingTrade?.entry_price || 0);
+      const finalExitPrice = Number(exitPrice || brokerOrderResult.price || entryPx || 0);
+      const isBuy = targetSide.toUpperCase() === 'BUY';
+      const pnl = entryPx > 0 && finalExitPrice > 0
+        ? (isBuy ? (finalExitPrice - entryPx) * targetQty : (entryPx - finalExitPrice) * targetQty)
+        : 0;
+      const pnlPct = entryPx > 0 && targetQty > 0 ? (pnl / (entryPx * targetQty)) * 100 : 0;
+
       if (tradeId) {
         await supabase
           .from('trades')
           .update({
             status: 'CLOSED',
             exit_price: finalExitPrice,
-            notes: `Manual Square-Off by User (${brokerOrderResult.status || 'CLOSED'})`,
+            exit_time: new Date().toISOString(),
+            pnl: Number(pnl.toFixed(2)),
+            pnl_percentage: Number(pnlPct.toFixed(2)),
+            notes: `${existingTrade?.notes || `[UID:${auth.userId}]`} | Manual Square-Off (${brokerOrderResult.status || 'CLOSED'})`,
           })
           .eq('id', tradeId);
       }
 
-      // Log the square-off event
       await supabase.from('system_logs').insert({
         level: 'TRADE_SIGNAL',
-        source: `MANUAL_SQUARE_OFF_${broker || 'UNKNOWN'}`,
-        message: `Square-Off: Closed position ${side} ${quantity} ${symbol} @ ${finalExitPrice}`,
-        metadata: { tradeId, brokerOrderResult },
+        source: `MANUAL_SQUARE_OFF_${targetBroker || 'UNKNOWN'}`,
+        message: `[${auth.userId}] Square-Off: Closed ${targetSide} ${targetQty} ${targetSymbol} @ ${finalExitPrice} | P&L: ${pnl >= 0 ? '+' : ''}${pnl.toFixed(2)}`,
+        metadata: { userId: auth.userId, tradeId, pnl, brokerOrderResult },
       });
 
       return NextResponse.json({
         success: true,
-        message: `Position for ${symbol} successfully squared off!`,
+        message: `Position for ${targetSymbol} successfully squared off!`,
+        pnl: Number(pnl.toFixed(2)),
         result: brokerOrderResult,
       });
     }

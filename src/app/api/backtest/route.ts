@@ -1,32 +1,12 @@
 import { NextResponse } from 'next/server';
+import { getAdminAuthFromRequest } from '@/lib/auth/admin';
 import { runRealMarketBacktest, BacktestParams } from '@/lib/backtest/engine';
-import { cleanUserId } from '@/lib/forward_test/store';
 
 export const dynamic = 'force-dynamic';
 
-function extractUserId(request: Request, body?: any): string {
-  const headerToken = request.headers.get('x-access-token');
-  if (headerToken && headerToken.trim()) return cleanUserId(headerToken);
-
-  if (body?.userId && typeof body.userId === 'string' && body.userId.trim()) {
-    return cleanUserId(body.userId);
-  }
-  if (body?.token && typeof body.token === 'string' && body.token.trim()) {
-    return cleanUserId(body.token);
-  }
-
-  const cookieHeader = request.headers.get('cookie') || '';
-  const match = cookieHeader.match(/myalgo_access_token=([^;]+)/);
-  if (match && match[1]) {
-    try { return cleanUserId(decodeURIComponent(match[1])); } catch {}
-  }
-
-  return 'DEFAULT_TRADER';
-}
-
 function calculateAutoLeverage(strategy: string, riskPct: number): number {
   let avgSlPct = 0.4; // 0.4% for Strategy B scalping
-  if (strategy === 'Strategy C') avgSlPct = 1.0; // 1% for daily breakout
+  if (strategy === 'Strategy C') avgSlPct = 0.6; // 0.6% for NY FVG Trend Bot
   if (strategy === 'Strategy A') avgSlPct = 1.2; // 1.2% for momentum
 
   const raw = Math.ceil(riskPct / avgSlPct);
@@ -35,14 +15,19 @@ function calculateAutoLeverage(strategy: string, riskPct: number): number {
 
 export async function POST(request: Request) {
   try {
-    const body = await request.json();
-    const userId = extractUserId(request, body);
+    const adminAuth = getAdminAuthFromRequest(request);
+    if (!adminAuth.authorized) {
+      return NextResponse.json(
+        { success: false, error: 'Unauthorized: Real Market Backtesting is restricted to verified administrators.' },
+        { status: 401 }
+      );
+    }
 
-    const strategy = body.strategy || 'Strategy B';
+    const body = await request.json();
+    const strategy = body.strategy || 'Strategy C';
     const riskPct = Math.min(25, Math.max(0.25, Number(body.perTradeRiskPct || 2)));
     const initialCapital = Math.max(100, Number(body.initialCapital || 10000));
-    
-    // Auto calculate leverage if requested or unspecified
+
     let leverage = Number(body.leverage);
     if (!leverage || body.autoLeverage) {
       leverage = calculateAutoLeverage(strategy, riskPct);
@@ -51,21 +36,20 @@ export async function POST(request: Request) {
     const params: BacktestParams = {
       strategy,
       symbol: body.symbol || 'BTCUSD',
-      timeframe: (body.timeframe as any) || '5m',
+      timeframe: (body.timeframe as any) || '1m',
       days: Math.min(60, Math.max(1, Number(body.days || 7))),
       initialCapital,
       perTradeRiskPct: riskPct,
       leverage,
-      maxTradesPerDay: Number(body.maxTradesPerDay || 5),
+      maxTradesPerDay: Number(body.maxTradesPerDay || (strategy === 'Strategy C' ? 5 : 3)),
       trailingEnabled: body.trailingEnabled ?? true,
     };
 
     const results = await runRealMarketBacktest(params);
-    return NextResponse.json({ 
-      success: true, 
-      userId, 
+    return NextResponse.json({
+      success: true,
       autoLeverage: leverage,
-      results 
+      results,
     });
   } catch (err: any) {
     return NextResponse.json(

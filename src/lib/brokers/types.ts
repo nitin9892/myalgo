@@ -50,6 +50,7 @@ export interface IBrokerAdapter {
     currency?: string;
     balanceDisplay?: string;
     accountStatus?: 'CONNECTED' | 'DISCONNECTED';
+    detectedBaseUrl?: string;
   }>;
   getLatestCandles(symbol: string, timeframe: string, count: number): Promise<Candle[]>;
   placeOrder(order: OrderRequest): Promise<OrderResult>;

@@ -1,54 +1,21 @@
 import { NextResponse } from 'next/server';
-import { 
-  loadForwardTestState, 
-  saveForwardTestState, 
+import {
+  loadForwardTestStateAsync,
+  saveForwardTestState,
   resetVirtualWallet,
-  cleanUserId
 } from '@/lib/forward_test/store';
-import { 
-  runForwardTestCycle, 
-  runOneDayRealtimeReplay, 
+import {
+  runForwardTestCycle,
   runMultiDayRealtimeReplay,
-  squareOffForwardPosition 
+  squareOffForwardPosition,
 } from '@/lib/forward_test/engine';
+import {
+  requireAuthorizedUser,
+  isStrategyAllowedForUser,
+  isTimeframeAllowedForUser,
+} from '@/lib/auth/requestAuth';
 
 export const dynamic = 'force-dynamic';
-
-function extractUserId(request: Request, body?: any): string {
-  // 1. Header
-  const headerToken = request.headers.get('x-access-token');
-  if (headerToken && headerToken.trim()) {
-    return cleanUserId(headerToken);
-  }
-
-  // 2. Request body
-  if (body?.userId && typeof body.userId === 'string' && body.userId.trim()) {
-    return cleanUserId(body.userId);
-  }
-  if (body?.token && typeof body.token === 'string' && body.token.trim()) {
-    return cleanUserId(body.token);
-  }
-
-  // 3. Cookie header
-  const cookieHeader = request.headers.get('cookie') || '';
-  const match = cookieHeader.match(/myalgo_access_token=([^;]+)/);
-  if (match && match[1]) {
-    try {
-      return cleanUserId(decodeURIComponent(match[1]));
-    } catch {}
-  }
-
-  // 4. URL query param
-  try {
-    const url = new URL(request.url);
-    const queryToken = url.searchParams.get('userId') || url.searchParams.get('token');
-    if (queryToken && queryToken.trim()) {
-      return cleanUserId(queryToken);
-    }
-  } catch {}
-
-  return 'DEFAULT_TRADER';
-}
 
 function computeStats(state: any) {
   const closed = state.closedTrades || [];
@@ -75,10 +42,14 @@ function computeStats(state: any) {
 
 export async function GET(request: Request) {
   try {
-    const userId = extractUserId(request);
-    const state = loadForwardTestState(userId);
+    const auth = await requireAuthorizedUser(request);
+    if (!auth.authorized) {
+      return NextResponse.json({ success: false, error: auth.error || 'Unauthorized' }, { status: 401 });
+    }
+
+    const state = await loadForwardTestStateAsync(auth.userId);
     const stats = computeStats(state);
-    return NextResponse.json({ success: true, userId, state, stats });
+    return NextResponse.json({ success: true, userId: auth.userId, state, stats });
   } catch (err: any) {
     return NextResponse.json({ success: false, error: err.message }, { status: 500 });
   }
@@ -87,10 +58,14 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    const action = body.action || 'SYNC_CYCLE';
-    const userId = extractUserId(request, body);
+    const auth = await requireAuthorizedUser(request, body);
+    if (!auth.authorized) {
+      return NextResponse.json({ success: false, error: auth.error || 'Unauthorized' }, { status: 401 });
+    }
 
-    let state = loadForwardTestState(userId);
+    const action = body.action || 'SYNC_CYCLE';
+    const userId = auth.userId;
+    let state = await loadForwardTestStateAsync(userId);
 
     switch (action) {
       case 'SYNC_CYCLE': {
@@ -101,6 +76,14 @@ export async function POST(request: Request) {
       case 'RUN_REPLAY':
       case 'RUN_1DAY_REPLAY': {
         const strategy = body.strategy || state.config.strategy || 'Strategy B';
+        if (!isStrategyAllowedForUser(auth, strategy)) {
+          return NextResponse.json({ success: false, error: `Forbidden: ${strategy} is not enabled for your access code.` }, { status: 403 });
+        }
+        const timeframe = body.timeframe || state.config.timeframe || '5m';
+        if (!isTimeframeAllowedForUser(auth, timeframe)) {
+          return NextResponse.json({ success: false, error: `Forbidden: Timeframe ${timeframe} is not enabled for your access code.` }, { status: 403 });
+        }
+
         const symbols = body.symbols && Array.isArray(body.symbols) && body.symbols.length > 0
           ? body.symbols
           : state.config.symbols;
@@ -108,10 +91,24 @@ export async function POST(request: Request) {
         const riskPct = Math.min(10, Math.max(0.25, Number(body.perTradeRiskPct || state.config.perTradeRiskPct || 2)));
         const overallRiskPct = Math.min(50, Math.max(1, Number(body.overallRiskPct || state.config.overallRiskPct || 10)));
         const days = Math.min(30, Math.max(1, Number(body.days || (action === 'RUN_1DAY_REPLAY' ? 1 : 7))));
-        const timeframe = body.timeframe || state.config.timeframe || '5m';
-        state.config.timeframe = timeframe;
+        const maxTradesPerDay = body.maxTradesPerDay ? Number(body.maxTradesPerDay) : (state.config.maxTradesPerDay || 5);
+        const leverageOverride = body.autoLeverage === false && body.leverage ? Number(body.leverage) : undefined;
 
-        state = await runMultiDayRealtimeReplay(strategy, symbols, capital, riskPct, userId, overallRiskPct, days, timeframe);
+        state.config.timeframe = timeframe;
+        state.config.maxTradesPerDay = maxTradesPerDay;
+
+        state = await runMultiDayRealtimeReplay(
+          strategy,
+          symbols,
+          capital,
+          riskPct,
+          userId,
+          overallRiskPct,
+          days,
+          timeframe,
+          leverageOverride,
+          maxTradesPerDay
+        );
         break;
       }
 
@@ -130,19 +127,35 @@ export async function POST(request: Request) {
       }
 
       case 'UPDATE_CONFIG': {
-        if (body.strategy) state.config.strategy = body.strategy;
+        if (body.strategy) {
+          if (!isStrategyAllowedForUser(auth, body.strategy)) {
+            return NextResponse.json({ success: false, error: `Forbidden: ${body.strategy} is not allowed.` }, { status: 403 });
+          }
+          state.config.strategy = body.strategy;
+        }
         if (body.symbols && Array.isArray(body.symbols) && body.symbols.length > 0) {
           state.config.symbols = body.symbols;
         }
-        if (body.timeframe) state.config.timeframe = body.timeframe;
+        if (body.timeframe) {
+          if (!isTimeframeAllowedForUser(auth, body.timeframe)) {
+            return NextResponse.json({ success: false, error: `Forbidden: ${body.timeframe} is not allowed.` }, { status: 403 });
+          }
+          state.config.timeframe = body.timeframe;
+        }
         if (body.perTradeRiskPct) state.config.perTradeRiskPct = Number(body.perTradeRiskPct);
         if (body.overallRiskPct) state.config.overallRiskPct = Number(body.overallRiskPct);
-        if (body.leverage) {
-          state.config.leverage = Number(body.leverage);
+        if (body.maxTradesPerDay) state.config.maxTradesPerDay = Number(body.maxTradesPerDay);
+
+        if (body.autoLeverage === false && body.leverage) {
+          state.config.leverage = Math.min(50, Math.max(1, Number(body.leverage)));
           state.config.autoLeverage = false;
-        } else {
+        } else if (body.autoLeverage === true || !body.leverage) {
           state.config.autoLeverage = true;
+        } else {
+          state.config.leverage = Math.min(50, Math.max(1, Number(body.leverage)));
+          state.config.autoLeverage = false;
         }
+
         state.config.riskPausedReason = null;
         saveForwardTestState(state, userId);
         break;

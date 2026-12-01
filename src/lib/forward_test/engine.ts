@@ -5,7 +5,8 @@ import { evaluateNyFvgTrendStrategy } from '../strategy/ny_fvg_trend';
 import { evaluatePrevDayBreakout, ActivePositionState, KeyLevels, BreakoutStrategyParams } from '../strategy/prev_day_breakout';
 import { calculateDynamicTrailingSL } from '../strategy/trailing';
 import { 
-  loadForwardTestState, 
+  loadForwardTestState,
+  loadForwardTestStateAsync,
   saveForwardTestState, 
   calculateAutoLeverage,
   ForwardTestState, 
@@ -17,7 +18,7 @@ import {
  * Executes a live forward-testing cycle across all selected instruments
  */
 export async function runForwardTestCycle(userId?: string): Promise<ForwardTestState> {
-  const state = loadForwardTestState(userId);
+  const state = await loadForwardTestStateAsync(userId);
   if (!state.config.isRunning) {
     return state;
   }
@@ -38,8 +39,11 @@ export async function runForwardTestCycle(userId?: string): Promise<ForwardTestS
   const { strategy, symbols, perTradeRiskPct } = state.config;
   const activeTf = state.config.timeframe || '5m';
   const fetchDays = activeTf === '1m' ? 1 : activeTf === '15m' ? 7 : activeTf === '1h' ? 20 : 3;
-  const autoLevInfo = calculateAutoLeverage(strategy, perTradeRiskPct);
-  state.config.leverage = autoLevInfo.leverage;
+  if (state.config.autoLeverage !== false) {
+    const autoLevInfo = calculateAutoLeverage(strategy, perTradeRiskPct);
+    state.config.leverage = autoLevInfo.leverage;
+  }
+  const targetRrLabel = strategy === 'Strategy B' ? 'TARGET HIT (1:3.5 RR)' : 'TARGET HIT (1:3 RR)';
   let totalUnrealizedPnl = 0;
 
   for (const sym of symbols) {
@@ -83,7 +87,7 @@ export async function runForwardTestCycle(userId?: string): Promise<ForwardTestS
           } else if (latestCandle.high >= existingPos.takeProfit) {
             shouldClose = true;
             exitPrice = existingPos.takeProfit;
-            exitReason = 'TARGET HIT (1:3.5 RR)';
+            exitReason = targetRrLabel;
           }
         } else {
           if (latestCandle.high >= existingPos.stopLoss) {
@@ -93,7 +97,7 @@ export async function runForwardTestCycle(userId?: string): Promise<ForwardTestS
           } else if (latestCandle.low <= existingPos.takeProfit) {
             shouldClose = true;
             exitPrice = existingPos.takeProfit;
-            exitReason = 'TARGET HIT (1:3.5 RR)';
+            exitReason = targetRrLabel;
           }
         }
 
@@ -253,7 +257,9 @@ export async function runMultiDayRealtimeReplay(
   userId?: string,
   overallRiskPct: number = 10,
   replayDays: number = 7,
-  timeframe: string = '5m'
+  timeframe: string = '5m',
+  leverageOverride?: number,
+  maxTradesPerDay: number = 5
 ): Promise<ForwardTestState> {
   const validDays = Math.min(30, Math.max(1, Number(replayDays) || 7));
   const activeTf = timeframe || '5m';
@@ -261,8 +267,11 @@ export async function runMultiDayRealtimeReplay(
     activeTf === '1m' ? 1440 :
     activeTf === '3m' ? 480 :
     activeTf === '5m' ? 288 :
+    activeTf === '10m' ? 144 :
     activeTf === '15m' ? 96 : 24;
   const autoLev = calculateAutoLeverage(strategyName, riskPct);
+  const effectiveLev = leverageOverride && leverageOverride >= 1 ? Math.min(50, leverageOverride) : autoLev.leverage;
+  const targetRrLabel = strategyName === 'Strategy B' ? '1:3.5 TARGET HIT' : '1:3 TARGET HIT';
   const state: ForwardTestState = {
     wallet: {
       startingBalance: startingCapital,
@@ -278,8 +287,9 @@ export async function runMultiDayRealtimeReplay(
       timeframe: activeTf,
       perTradeRiskPct: riskPct,
       overallRiskPct,
-      leverage: autoLev.leverage,
-      autoLeverage: true,
+      maxTradesPerDay,
+      leverage: effectiveLev,
+      autoLeverage: !leverageOverride,
     },
     positions: [],
     closedTrades: [],
@@ -287,6 +297,7 @@ export async function runMultiDayRealtimeReplay(
   };
 
   const maxLoss = (startingCapital * overallRiskPct) / 100;
+  const dailyCounts: Record<string, number> = {};
 
   // Run over selected days across selected timeframe
   for (const sym of selectedSymbols) {
@@ -311,6 +322,7 @@ export async function runMultiDayRealtimeReplay(
 
         const c = dayCandles[i];
         const prevC = dayCandles[i - 1];
+        const dayKey = new Date(c.timestamp + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
 
         if (inTrade && activePos) {
           const isBuy = activePos.side === 'BUY';
@@ -326,7 +338,7 @@ export async function runMultiDayRealtimeReplay(
             } else if (c.high >= activePos.takeProfit) {
               shouldExit = true;
               exitPrice = activePos.takeProfit;
-              exitReason = '1:3.5 TARGET HIT';
+              exitReason = targetRrLabel;
             }
           } else {
             if (c.high >= activePos.stopLoss) {
@@ -336,7 +348,7 @@ export async function runMultiDayRealtimeReplay(
             } else if (c.low <= activePos.takeProfit) {
               shouldExit = true;
               exitPrice = activePos.takeProfit;
-              exitReason = '1:3.5 TARGET HIT';
+              exitReason = targetRrLabel;
             }
           }
 
@@ -385,6 +397,11 @@ export async function runMultiDayRealtimeReplay(
           continue;
         }
 
+        // Enforce daily max trades cap during replay
+        if ((dailyCounts[dayKey] || 0) >= maxTradesPerDay) {
+          continue;
+        }
+
         // Evaluate entry if not in trade
         if (strategyName === 'Strategy B') {
           const slice = dayCandles.slice(Math.max(0, i - 40), i + 1);
@@ -415,6 +432,7 @@ export async function runMultiDayRealtimeReplay(
                 entryTime: new Date(c.timestamp).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }),
               };
               inTrade = true;
+              dailyCounts[dayKey] = (dailyCounts[dayKey] || 0) + 1;
             }
           }
         } else if (strategyName === 'Strategy C') {
@@ -448,6 +466,7 @@ export async function runMultiDayRealtimeReplay(
                 entryTime: new Date(c.timestamp).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }),
               };
               inTrade = true;
+              dailyCounts[dayKey] = (dailyCounts[dayKey] || 0) + 1;
             }
           }
         } else {

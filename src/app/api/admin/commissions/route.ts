@@ -3,7 +3,7 @@ import { getAdminAuthFromRequest } from '@/lib/auth/admin';
 import { 
   getAllUserCommissionReports, 
   updateUserCommission, 
-  loadCommissionSettings, 
+  loadCommissionSettingsAsync, 
   saveCommissionSettings 
 } from '@/lib/commissions/store';
 
@@ -38,9 +38,9 @@ export async function POST(request: Request) {
       if (isNaN(rate) || rate < 0 || rate > 100) {
         return NextResponse.json({ success: false, message: 'Invalid commission rate (must be 0-100)' }, { status: 400 });
       }
-      const settings = loadCommissionSettings();
+      const settings = await loadCommissionSettingsAsync();
       settings.defaultCommissionRate = rate;
-      saveCommissionSettings(settings);
+      await saveCommissionSettings(settings);
 
       const data = await getAllUserCommissionReports();
       return NextResponse.json({ success: true, message: `Default commission rate updated to ${rate}%`, ...data });
@@ -50,6 +50,9 @@ export async function POST(request: Request) {
       const { userId, settledAmount, notes } = body;
       if (!userId) {
         return NextResponse.json({ success: false, message: 'User ID is required' }, { status: 400 });
+      }
+      if (settledAmount !== undefined && (typeof settledAmount !== 'number' || isNaN(settledAmount) || settledAmount < 0)) {
+        return NextResponse.json({ success: false, message: 'Settled amount must be a valid non-negative number' }, { status: 400 });
       }
 
       await updateUserCommission(userId, {
@@ -64,16 +67,17 @@ export async function POST(request: Request) {
 
     if (action === 'UPDATE_USER_RATE') {
       const { userId, commissionRate } = body;
-      if (!userId || commissionRate === undefined) {
-        return NextResponse.json({ success: false, message: 'User ID and commission rate are required' }, { status: 400 });
+      const rate = Number(commissionRate);
+      if (!userId || commissionRate === undefined || isNaN(rate) || rate < 0 || rate > 100) {
+        return NextResponse.json({ success: false, message: 'User ID and valid commission rate (0-100) are required' }, { status: 400 });
       }
 
       await updateUserCommission(userId, {
-        commissionRate: Number(commissionRate),
+        commissionRate: rate,
       });
 
       const data = await getAllUserCommissionReports();
-      return NextResponse.json({ success: true, message: `Commission rate updated to ${commissionRate}% for ${userId}`, ...data });
+      return NextResponse.json({ success: true, message: `Commission rate updated to ${rate}% for ${userId}`, ...data });
     }
 
     return NextResponse.json({ success: false, message: `Unknown action: ${action}` }, { status: 400 });

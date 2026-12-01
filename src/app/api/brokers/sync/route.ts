@@ -1,45 +1,21 @@
 import { NextResponse } from 'next/server';
-import fs from 'fs';
-import path from 'path';
 import { getBrokerAdapter } from '@/lib/brokers';
 import { BrokerType } from '@/lib/brokers/types';
 import { saveRiskConfiguration } from '@/lib/risk/engine';
-import { 
-  cleanUserId, 
-  loadUserBrokerCreds, 
-  saveUserBrokerCreds, 
-  loadUserBrokerStatus, 
-  saveUserBrokerStatus,
-  maskCredential
+import {
+  requireAuthorizedUser,
+  isBrokerAllowedForUser,
+} from '@/lib/auth/requestAuth';
+import {
+  loadUserBrokerCredsAsync,
+  saveUserBrokerCredsAsync,
+  loadUserBrokerStatusAsync,
+  saveUserBrokerStatusAsync,
+  maskBrokerCredsMap,
+  resolveUnmaskedCredentials,
 } from '@/lib/brokers/store';
 
 export const dynamic = 'force-dynamic';
-
-function extractUserId(request: Request, body?: any): string {
-  const headerToken = request.headers.get('x-access-token');
-  if (headerToken && headerToken.trim()) return cleanUserId(headerToken);
-
-  if (body?.userId && typeof body.userId === 'string' && body.userId.trim()) {
-    return cleanUserId(body.userId);
-  }
-  if (body?.token && typeof body.token === 'string' && body.token.trim()) {
-    return cleanUserId(body.token);
-  }
-
-  const cookieHeader = request.headers.get('cookie') || '';
-  const match = cookieHeader.match(/myalgo_access_token=([^;]+)/);
-  if (match && match[1]) {
-    try { return cleanUserId(decodeURIComponent(match[1])); } catch {}
-  }
-
-  try {
-    const url = new URL(request.url);
-    const qToken = url.searchParams.get('userId') || url.searchParams.get('token');
-    if (qToken && qToken.trim()) return cleanUserId(qToken);
-  } catch {}
-
-  return 'DEFAULT_TRADER';
-}
 
 async function detectServerPublicIp(): Promise<string | null> {
   try {
@@ -56,29 +32,35 @@ async function detectServerPublicIp(): Promise<string | null> {
 
 export async function GET(request: Request) {
   try {
-    const cleanId = extractUserId(request);
-    const userStatus = loadUserBrokerStatus(cleanId);
-    const userCreds = loadUserBrokerCreds(cleanId);
+    const auth = await requireAuthorizedUser(request);
+    if (!auth.authorized) {
+      return NextResponse.json({ success: false, message: auth.error || 'Unauthorized' }, { status: 401 });
+    }
+
+    const userStatus = await loadUserBrokerStatusAsync(auth.userId);
+    const userCreds = await loadUserBrokerCredsAsync(auth.userId);
     const serverIp = await detectServerPublicIp();
 
-    const maskedCreds: Record<string, Record<string, string>> = {};
-    for (const [broker, creds] of Object.entries(userCreds)) {
-      maskedCreds[broker] = {};
-      if (creds && typeof creds === 'object') {
-        for (const [k, v] of Object.entries(creds)) {
-          maskedCreds[broker][k] = k.toLowerCase().includes('secret') || k.toLowerCase().includes('token')
-            ? maskCredential(String(v))
-            : String(v);
-        }
+    const filteredStatus: Record<string, any> = {};
+    const filteredCreds: Record<string, any> = {};
+
+    for (const [broker, st] of Object.entries(userStatus)) {
+      if (isBrokerAllowedForUser(auth, broker)) {
+        filteredStatus[broker] = st;
+      }
+    }
+    for (const [broker, cr] of Object.entries(userCreds)) {
+      if (isBrokerAllowedForUser(auth, broker)) {
+        filteredCreds[broker] = cr;
       }
     }
 
     return NextResponse.json({
       success: true,
-      userId: cleanId,
-      status: userStatus,
-      credentials: maskedCreds,
-      serverIp: serverIp || '42.108.76.75',
+      userId: auth.userId,
+      status: filteredStatus,
+      credentials: maskBrokerCredsMap(filteredCreds),
+      serverIp: serverIp || 'Unavailable',
     });
   } catch (err: any) {
     return NextResponse.json({ success: false, message: err.message }, { status: 500 });
@@ -88,9 +70,12 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    const { broker, credentials } = body;
-    const cleanId = extractUserId(request, body);
+    const auth = await requireAuthorizedUser(request, body);
+    if (!auth.authorized) {
+      return NextResponse.json({ success: false, message: auth.error || 'Unauthorized' }, { status: 401 });
+    }
 
+    const { broker, credentials } = body;
     if (!broker || !credentials) {
       return NextResponse.json(
         { success: false, message: 'Broker ID and credentials are required for sync' },
@@ -98,10 +83,22 @@ export async function POST(request: Request) {
       );
     }
 
-    const adapter = getBrokerAdapter(broker as BrokerType, credentials);
+    if (!isBrokerAllowedForUser(auth, broker)) {
+      return NextResponse.json(
+        { success: false, message: `Forbidden: Your access code does not permit ${broker}.` },
+        { status: 403 }
+      );
+    }
+
+    const userCreds = await loadUserBrokerCredsAsync(auth.userId);
+    const userStatus = await loadUserBrokerStatusAsync(auth.userId);
+
+    // Resolve masked credential placeholders against stored unmasked values
+    const effectiveCreds = resolveUnmaskedCredentials(credentials, userCreds[broker]);
+
+    const adapter = getBrokerAdapter(broker as BrokerType, effectiveCreds);
     const result = await adapter.testConnection();
 
-    // Check if Delta or broker returned an IP restriction error
     let detectedIp: string | null = null;
     if (!result.success && result.message) {
       const match = result.message.match(/\[\s*([0-9a-fA-F:.]+)\s*\]/);
@@ -111,13 +108,13 @@ export async function POST(request: Request) {
       detectedIp = await detectServerPublicIp();
     }
 
-    // Load existing user-specific creds & status
-    const userCreds = loadUserBrokerCreds(cleanId);
-    const userStatus = loadUserBrokerStatus(cleanId);
-
     if (result.success) {
-      userCreds[broker] = credentials;
-      saveUserBrokerCreds(cleanId, userCreds);
+      const credsToSave = {
+        ...effectiveCreds,
+        ...(result.detectedBaseUrl ? { detectedBaseUrl: result.detectedBaseUrl } : {}),
+      };
+      userCreds[broker] = credsToSave;
+      await saveUserBrokerCredsAsync(auth.userId, userCreds);
 
       userStatus[broker] = {
         success: true,
@@ -128,27 +125,14 @@ export async function POST(request: Request) {
         accountStatus: 'CONNECTED',
         lastSynced: new Date().toISOString(),
       };
-      saveUserBrokerStatus(cleanId, userStatus);
+      await saveUserBrokerStatusAsync(auth.userId, userStatus);
 
-      // Also persist to global broker_creds.json as fallback for background engine
-      try {
-        const credsDir = path.join(process.cwd(), 'data');
-        const credsFile = path.join(credsDir, 'broker_creds.json');
-        let existing: Record<string, any> = {};
-        if (fs.existsSync(credsFile)) {
-          try { existing = JSON.parse(fs.readFileSync(credsFile, 'utf-8')); } catch {}
-        }
-        existing[broker] = credentials;
-        fs.writeFileSync(credsFile, JSON.stringify(existing, null, 2), 'utf-8');
-      } catch {}
-
-      // Update wallet balance in risk engine
       if (typeof result.balance === 'number' && result.balance > 0) {
         try {
           await saveRiskConfiguration({
             walletBalance: Number(result.balance.toFixed(2)),
             autoSyncWallet: true,
-          });
+          }, auth.userId);
         } catch {}
       }
     } else {
@@ -158,7 +142,7 @@ export async function POST(request: Request) {
         accountStatus: 'DISCONNECTED',
         lastSynced: new Date().toISOString(),
       };
-      saveUserBrokerStatus(cleanId, userStatus);
+      await saveUserBrokerStatusAsync(auth.userId, userStatus);
     }
 
     return NextResponse.json({
@@ -168,8 +152,8 @@ export async function POST(request: Request) {
       currency: result.currency || 'INR',
       balanceDisplay: result.balanceDisplay,
       syncedAt: new Date().toISOString(),
-      detectedIp: detectedIp || '42.108.76.75',
-      userId: cleanId,
+      detectedIp: detectedIp || 'Unavailable',
+      userId: auth.userId,
     });
   } catch (err: any) {
     return NextResponse.json(
@@ -181,27 +165,31 @@ export async function POST(request: Request) {
 
 export async function DELETE(request: Request) {
   try {
+    const auth = await requireAuthorizedUser(request);
+    if (!auth.authorized) {
+      return NextResponse.json({ success: false, message: auth.error || 'Unauthorized' }, { status: 401 });
+    }
+
     const { searchParams } = new URL(request.url);
     const broker = searchParams.get('broker');
-    const cleanId = extractUserId(request);
 
     if (!broker) {
       return NextResponse.json({ success: false, message: 'Broker ID required' }, { status: 400 });
     }
 
-    const userCreds = loadUserBrokerCreds(cleanId);
-    const userStatus = loadUserBrokerStatus(cleanId);
+    const userCreds = await loadUserBrokerCredsAsync(auth.userId);
+    const userStatus = await loadUserBrokerStatusAsync(auth.userId);
 
     delete userCreds[broker];
     delete userStatus[broker];
 
-    saveUserBrokerCreds(cleanId, userCreds);
-    saveUserBrokerStatus(cleanId, userStatus);
+    await saveUserBrokerCredsAsync(auth.userId, userCreds);
+    await saveUserBrokerStatusAsync(auth.userId, userStatus);
 
-    return NextResponse.json({ 
-      success: true, 
-      message: `Broker ${broker} disconnected for user ${cleanId}`,
-      userId: cleanId 
+    return NextResponse.json({
+      success: true,
+      message: `Broker ${broker} disconnected for ${auth.userId}`,
+      userId: auth.userId,
     });
   } catch (err: any) {
     return NextResponse.json({ success: false, message: err.message }, { status: 500 });

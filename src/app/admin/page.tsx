@@ -128,6 +128,14 @@ export default function AdminPage() {
   const [newTokenLabel, setNewTokenLabel] = useState('');
   const [maxUses, setMaxUses] = useState(10);
   const [expiryDays, setExpiryDays] = useState(30);
+  const [allowedTimeframes, setAllowedTimeframes] = useState<('1m' | '3m' | '5m' | '10m' | '15m' | '1h')[]>([
+    '1m',
+    '3m',
+    '5m',
+    '10m',
+    '15m',
+    '1h',
+  ]);
   const [allowedBrokers, setAllowedBrokers] = useState<('DELTA' | 'DHAN' | 'MT5')[]>(['DELTA', 'DHAN', 'MT5']);
   const [allowedStrategies, setAllowedStrategies] = useState<('Strategy B' | 'Strategy C' | 'Strategy A')[]>([
     'Strategy B',
@@ -268,6 +276,7 @@ export default function AdminPage() {
           adminEmail,
           allowed_brokers: allowedBrokers,
           allowed_strategies: allowedStrategies,
+          allowed_timeframes: allowedTimeframes,
           commission_rate: tokenCommissionRate,
         }),
       });
@@ -792,7 +801,7 @@ export default function AdminPage() {
               </div>
 
               {/* Granular License Permissions & Commission */}
-              <div className="pt-3 border-t border-slate-800/80 grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="pt-3 border-t border-slate-800/80 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
                 {/* 1. Allowed Brokers */}
                 <div className="space-y-1.5 p-3 rounded-xl bg-slate-950/60 border border-slate-800">
                   <span className="text-[11px] font-bold text-slate-300 block">Allowed Brokers (Client License)</span>
@@ -857,7 +866,40 @@ export default function AdminPage() {
                   </div>
                 </div>
 
-                {/* 3. Commission Rate & Create Button */}
+                {/* 3. Allowed Timeframes */}
+                <div className="space-y-1.5 p-3 rounded-xl bg-slate-950/60 border border-slate-800">
+                  <span className="text-[11px] font-bold text-slate-300 block">Allowed Timeframes</span>
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    {(['1m', '3m', '5m', '10m', '15m', '1h'] as const).map((tf) => {
+                      const isSel = allowedTimeframes.includes(tf);
+                      return (
+                        <button
+                          key={tf}
+                          type="button"
+                          onClick={() => {
+                            if (isSel) {
+                              if (allowedTimeframes.length > 1) {
+                                setAllowedTimeframes(allowedTimeframes.filter((x) => x !== tf));
+                              }
+                            } else {
+                              setAllowedTimeframes([...allowedTimeframes, tf]);
+                            }
+                          }}
+                          className={`px-2 py-1 rounded-lg text-[11px] font-mono font-semibold border transition-all ${
+                            isSel
+                              ? 'text-cyan-300 border-cyan-500/40 bg-cyan-500/10'
+                              : 'text-slate-500 border-slate-800 bg-slate-900'
+                          }`}
+                        >
+                          {isSel ? '✓ ' : '+ '}
+                          {tf}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* 4. Commission Rate & Create Button */}
                 <div className="space-y-1.5 p-3 rounded-xl bg-slate-950/60 border border-slate-800 flex items-center justify-between gap-3">
                   <div>
                     <label className="text-[11px] font-bold text-slate-300 block mb-1">Profit Share Comm %</label>
@@ -1282,7 +1324,7 @@ export default function AdminPage() {
                     Real Market Data Backtesting Engine
                   </h2>
                   <p className="text-xs text-slate-400">
-                    Simulate Strategy C (NY FVG Trend Bot: Killzone • 3-EMA • ADX • 1:3 RR) on 100% real historical candles.
+                    Simulate Strategy A, Strategy B (Phantom SMC), or Strategy C (NY FVG Trend Bot) on 100% real historical candles.
                   </p>
                 </div>
               </div>
@@ -1509,6 +1551,34 @@ export default function AdminPage() {
                       Dynamic sizing: Quantity is automatically calculated based on exact Stop Loss distance.
                     </p>
                   </div>
+
+                  {/* Leverage Selector */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <label className="text-[11px] font-semibold text-slate-300">
+                        Backtest Leverage
+                      </label>
+                      <span className="text-[10px] text-amber-400 font-mono font-bold">
+                        {btLeverage}x margin
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-5 gap-1.5">
+                      {[1, 5, 10, 20, 50].map((lev) => (
+                        <button
+                          key={lev}
+                          type="button"
+                          onClick={() => setBtLeverage(lev)}
+                          className={`py-2 rounded-xl text-xs font-mono font-bold border text-center transition-all ${
+                            btLeverage === lev
+                              ? 'bg-amber-500/20 text-amber-300 border-amber-500 font-black'
+                              : 'bg-slate-900 text-slate-400 border-slate-800 hover:border-slate-700'
+                          }`}
+                        >
+                          {lev}x
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 </div>
               </div>
 
@@ -1627,7 +1697,7 @@ export default function AdminPage() {
 
                 {backtestResult.trades.length === 0 ? (
                   <p className="text-xs text-slate-400 py-6 text-center">
-                    No trade signals triggered during this lookback window with the 6 setups filter.
+                    No trade signals triggered during this lookback window for {btStrategy}.
                   </p>
                 ) : (
                   <div className="overflow-x-auto">

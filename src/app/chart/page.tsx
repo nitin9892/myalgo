@@ -1,47 +1,55 @@
 'use client';
 
+import { useEffect, useState } from 'react';
+import { BarChart2 } from 'lucide-react';
 import { LiveChartViewer } from '@/components/LiveChartViewer';
-import { BarChart2, ShieldCheck, Zap } from 'lucide-react';
-import { useState, useEffect } from 'react';
+import { RegulatoryDisclaimer } from '@/components/RegulatoryDisclaimer';
 
-export default function ChartPage() {
-  const [userToken, setUserToken] = useState<string>('');
+export default function LiveChartPage() {
+  const [defaultSymbol, setDefaultSymbol] = useState('BTCUSD');
 
   useEffect(() => {
-    const saved = localStorage.getItem('myalgo_access_token') || 'DEFAULT_TRADER';
-    setUserToken(saved.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '_'));
+    const syncDefaultSymbol = () => {
+      try {
+        const raw = localStorage.getItem('myalgo_access_permissions');
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        const brokers: string[] = Array.isArray(parsed.allowed_brokers) ? parsed.allowed_brokers : [];
+        if (brokers.length > 0 && !brokers.includes('DELTA')) {
+          if (brokers.includes('DHAN')) setDefaultSymbol('NIFTY');
+          else if (brokers.includes('MT5')) setDefaultSymbol('EURUSD');
+        } else {
+          setDefaultSymbol('BTCUSD');
+        }
+      } catch {
+        // Ignore parse error
+      }
+    };
+    syncDefaultSymbol();
+    window.addEventListener('myalgo-permissions-updated', syncDefaultSymbol);
+    return () => window.removeEventListener('myalgo-permissions-updated', syncDefaultSymbol);
   }, []);
 
   return (
-    <div className="space-y-6 max-w-7xl pb-12">
+    <div className="p-4 sm:p-6 max-w-[1600px] mx-auto space-y-6">
       {/* Top Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-800">
         <div>
-          <div className="flex items-center gap-2.5">
-            <h1 className="text-xl sm:text-2xl font-bold text-white flex items-center gap-2">
-              <BarChart2 className="w-6 h-6 text-cyan-400" />
-              Live Delta Terminal Chart & Bot Vision
-            </h1>
-            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
-              REAL-TIME CANDLES & SMC OVERLAY
-            </span>
-          </div>
-          <p className="text-xs sm:text-sm text-slate-400 mt-1">
-            Watch exactly what your bot is seeing: Order Blocks (OB), Fair Value Gaps (FVG), PDH/PDL levels, and active live executions.
+          <h1 className="text-xl sm:text-2xl font-bold text-white flex items-center gap-2">
+            <BarChart2 className="w-6 h-6 text-cyan-400" />
+            Live Market Terminal Chart & Bot Vision
+          </h1>
+          <p className="text-xs text-slate-400 mt-1">
+            Interactive multi-asset candlestick feed overlaid with Order Blocks, Fair Value Gaps, EMA 20/50, PDH/PDL, and live strategy execution lines.
           </p>
-        </div>
-
-        <div className="flex items-center gap-2 self-start sm:self-auto">
-          <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-cyan-500/10 border border-cyan-500/20 text-cyan-400 text-xs">
-            <ShieldCheck className="w-3.5 h-3.5" />
-            <span className="text-slate-400">Live Session:</span>
-            <span className="font-mono font-bold text-cyan-300">{userToken || 'ACTIVE'}</span>
-          </div>
         </div>
       </div>
 
       {/* Main Chart Viewer Component */}
-      <LiveChartViewer initialSymbol="BTCUSD" />
+      <LiveChartViewer initialSymbol={defaultSymbol} />
+
+      {/* Legal & Risk Disclaimer */}
+      <RegulatoryDisclaimer />
     </div>
   );
 }

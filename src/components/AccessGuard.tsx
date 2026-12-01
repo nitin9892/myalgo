@@ -2,8 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { usePathname } from 'next/navigation';
-import { ShieldCheck, Lock, KeyRound, ArrowRight, AlertCircle, ShieldAlert, AlertTriangle } from 'lucide-react';
-import Link from 'next/link';
+import { Lock, KeyRound, ArrowRight, AlertTriangle } from 'lucide-react';
 
 export function AccessGuard({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -36,7 +35,12 @@ export function AccessGuard({ children }: { children: React.ReactNode }) {
       if (res.ok && data.success) {
         if (data.token) {
           try {
-            localStorage.setItem('myalgo_access_permissions', JSON.stringify(data.token));
+            const serialized = JSON.stringify(data.token);
+            const prev = localStorage.getItem('myalgo_access_permissions');
+            localStorage.setItem('myalgo_access_permissions', serialized);
+            if (prev !== serialized) {
+              window.dispatchEvent(new CustomEvent('myalgo-permissions-updated', { detail: data.token }));
+            }
           } catch {}
         }
         setIsUnlocked(true);
@@ -45,10 +49,11 @@ export function AccessGuard({ children }: { children: React.ReactNode }) {
           data.message || 'Access revoked: This access code has been paused or disabled by the administrator.'
         );
       }
-    } catch (err) {
-      // If network fails during initial check, allow if saved token exists; if silent heartbeat, keep existing state
+    } catch {
+      // Fail closed on initial boot verification if server cannot confirm token validity
       if (!isSilentCheck) {
-        setIsUnlocked(true);
+        setIsUnlocked(false);
+        setError('Unable to verify access code with server. Please check connection and retry.');
       }
     }
   };

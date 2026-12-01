@@ -18,7 +18,6 @@ const ThemeContext = createContext<ThemeContextType>({
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [theme, setThemeState] = useState<Theme>('dark');
-  const [mounted, setMounted] = useState(false);
 
   const applyTheme = (t: Theme) => {
     if (typeof document === 'undefined') return;
@@ -39,7 +38,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       setThemeState(initial);
       applyTheme(initial);
     } catch {}
-    setMounted(true);
+    // Ignore unused warning if removed
   }, []);
 
   const setTheme = (newTheme: Theme) => {

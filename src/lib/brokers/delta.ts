@@ -1,5 +1,6 @@
 import CryptoJS from 'crypto-js';
 import { IBrokerAdapter, Candle, OrderRequest, OrderResult, Position } from './types';
+import { fetchRealHistoricalCandles } from '../backtest/engine';
 
 export class DeltaAdapter implements IBrokerAdapter {
   name: 'DELTA' = 'DELTA';
@@ -8,15 +9,14 @@ export class DeltaAdapter implements IBrokerAdapter {
   private isIndia: boolean;
   private baseUrl: string;
 
-  constructor(apiKey?: string, apiSecret?: string, isIndia: boolean = true) {
+  constructor(apiKey?: string, apiSecret?: string, isIndia: boolean = true, overrideBaseUrl?: string) {
     this.apiKey = (apiKey || process.env.DELTA_API_KEY || '').trim().replace(/^['"]|['"]$/g, '');
     this.apiSecret = (apiSecret || process.env.DELTA_API_SECRET || '').trim().replace(/^['"]|['"]$/g, '');
     this.isIndia = isIndia;
-    this.baseUrl = isIndia ? 'https://api.india.delta.exchange' : 'https://api.delta.exchange';
+    this.baseUrl = overrideBaseUrl || (isIndia ? 'https://api.india.delta.exchange' : 'https://api.delta.exchange');
   }
 
   private generateSignature(method: string, path: string, queryStr: string, payload: string, timestamp: string): string {
-    // Delta HMAC-SHA256 signature specification: METHOD + TIMESTAMP + PATH + QUERY_STRING + PAYLOAD
     const message = method.toUpperCase() + timestamp + path + queryStr + payload;
     return CryptoJS.HmacSHA256(message, this.apiSecret).toString(CryptoJS.enc.Hex);
   }
@@ -44,17 +44,16 @@ export class DeltaAdapter implements IBrokerAdapter {
     currency?: string;
     balanceDisplay?: string;
     accountStatus?: 'CONNECTED' | 'DISCONNECTED';
+    detectedBaseUrl?: string;
   }> {
     if (!this.apiKey || !this.apiSecret) {
-      return { success: false, message: 'Please enter both Delta API Key and API Secret' };
+      return { success: false, message: 'Please enter both Delta API Key and API Secret', accountStatus: 'DISCONNECTED' };
     }
 
-    // Try all regional base URLs (India Live, Global Live, and Testnet)
     const priorityUrls = this.isIndia
       ? ['https://api.india.delta.exchange', 'https://api.delta.exchange', 'https://cdn-ind.testnet.deltaex.org', 'https://testnet-api.delta.exchange']
       : ['https://api.delta.exchange', 'https://api.india.delta.exchange', 'https://testnet-api.delta.exchange', 'https://cdn-ind.testnet.deltaex.org'];
 
-    // Call /v2/wallet/balances first as it requires zero query parameters
     const endpoints = ['/v2/wallet/balances', '/v2/positions/margined'];
     let lastErrorCode = '';
     let lastErrorDetail = '';
@@ -65,10 +64,7 @@ export class DeltaAdapter implements IBrokerAdapter {
       for (const path of endpoints) {
         try {
           const headers = this.getAuthHeaders('GET', path);
-          const res = await fetch(`${url}${path}`, {
-            method: 'GET',
-            headers,
-          });
+          const res = await fetch(`${url}${path}`, { method: 'GET', headers, signal: AbortSignal.timeout(7000) });
 
           if (res.ok) {
             let regionName = 'Delta Exchange';
@@ -81,16 +77,14 @@ export class DeltaAdapter implements IBrokerAdapter {
 
             let balanceDisplay = '₹0.00 INR';
             let mainBalance = 0;
-            let mainCurrency = 'INR';
+            const mainCurrency = 'INR';
 
             try {
               const data = await res.json();
               const balances = data.result || [];
-              
-              // 1. Check for explicit INR balance in Delta India wallet
               const inrItem = balances.find((b: any) => b.asset_symbol?.toUpperCase() === 'INR');
-              const refUsdItem = balances.find((b: any) => 
-                b.asset_symbol?.toUpperCase().includes('REF') || 
+              const refUsdItem = balances.find((b: any) =>
+                b.asset_symbol?.toUpperCase().includes('REF') ||
                 b.asset_symbol?.toUpperCase() === 'USD'
               );
               const usdtItem = balances.find((b: any) => b.asset_symbol?.toUpperCase() === 'USDT');
@@ -99,21 +93,16 @@ export class DeltaAdapter implements IBrokerAdapter {
               const refUsdVal = refUsdItem ? parseFloat(refUsdItem.available_balance || refUsdItem.balance || '0') : 0;
               const usdtVal = usdtItem ? parseFloat(usdtItem.available_balance || usdtItem.balance || '0') : 0;
 
-              // Delta Exchange India official conversion: 1 REF_USD = ₹85 INR
               if (inrVal > 0) {
                 mainBalance = inrVal;
-                mainCurrency = 'INR';
                 balanceDisplay = `₹${inrVal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} INR`;
               } else if (refUsdVal > 0) {
-                // Margin is denominated in REF_USD -> Display equivalent in INR (1 REF_USD = ₹85)
                 const inrEquivalent = refUsdVal * 85;
                 mainBalance = inrEquivalent;
-                mainCurrency = 'INR';
                 balanceDisplay = `₹${inrEquivalent.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} INR`;
               } else if (usdtVal > 0) {
                 const inrEquivalent = usdtVal * 85;
                 mainBalance = inrEquivalent;
-                mainCurrency = 'INR';
                 balanceDisplay = `₹${inrEquivalent.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} INR`;
               } else {
                 const nonZero = balances.filter((b: any) => parseFloat(b.balance || '0') > 0);
@@ -123,12 +112,7 @@ export class DeltaAdapter implements IBrokerAdapter {
                   const isUsdLike = first.asset_symbol?.toUpperCase().includes('USD');
                   const inrEquivalent = isUsdLike ? rawVal * 85 : rawVal;
                   mainBalance = inrEquivalent;
-                  mainCurrency = 'INR';
                   balanceDisplay = `₹${inrEquivalent.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} INR`;
-                } else {
-                  balanceDisplay = '₹0.00 INR';
-                  mainBalance = 0;
-                  mainCurrency = 'INR';
                 }
               }
             } catch (err) {
@@ -137,15 +121,15 @@ export class DeltaAdapter implements IBrokerAdapter {
 
             return {
               success: true,
-              message: `✅ Connected successfully to ${regionName}! Live account verified.`,
+              message: `Connected successfully to ${regionName}! Live account verified.`,
               balance: mainBalance,
               currency: mainCurrency,
-              balanceDisplay: balanceDisplay,
+              balanceDisplay,
               accountStatus: 'CONNECTED',
+              detectedBaseUrl: url,
             };
           }
 
-          // Parse Delta error body: {"error":{"code":"ip_not_whitelisted_for_api_key","context":{"client_ip":"..."}}}
           try {
             const data = await res.json();
             const code = data.error?.code || data.code || '';
@@ -154,7 +138,6 @@ export class DeltaAdapter implements IBrokerAdapter {
 
             if (clientIp) detectedIp = clientIp;
 
-            // If Delta returned IP whitelist error, break immediately to show IP
             if (code.includes('ip') || code.includes('whitelist')) {
               lastErrorCode = code;
               lastErrorDetail = msg || code;
@@ -172,16 +155,14 @@ export class DeltaAdapter implements IBrokerAdapter {
         }
       }
 
-      // If we found an IP whitelist error, key exists! Stop overwriting with subsequent URLs
       if (lastErrorCode.includes('ip') || lastErrorCode.includes('whitelist')) {
         break;
       }
     }
 
-    // Ensure detectedIp is resolved if missing
     if (!detectedIp) {
       try {
-        const ipRes = await fetch('https://api.ipify.org?format=json', { cache: 'no-store' });
+        const ipRes = await fetch('https://api.ipify.org?format=json', { cache: 'no-store', signal: AbortSignal.timeout(2500) });
         if (ipRes.ok) {
           const ipData = await ipRes.json();
           if (ipData.ip) detectedIp = ipData.ip;
@@ -189,9 +170,7 @@ export class DeltaAdapter implements IBrokerAdapter {
       } catch {}
     }
 
-    // Construct human-friendly explanation for the exact Delta error code
     let diagnosticAdvice = `Delta Error (${lastErrorCode || lastErrorDetail})`;
-
     const isIpWhitelistError =
       lastErrorCode.includes('ip') ||
       lastErrorCode.includes('whitelist') ||
@@ -199,75 +178,70 @@ export class DeltaAdapter implements IBrokerAdapter {
       lastErrorDetail.includes('whitelist');
 
     if (isIpWhitelistError) {
-      diagnosticAdvice = `🚨 IP Whitelist Required on ${matchedRegion || 'Delta Exchange'}!
-Delta Exchange detected your server IP as: [ ${detectedIp || '42.108.78.14'} ]
-👉 Fix: Go to Delta Settings > API Keys > edit your key > paste "${detectedIp || '42.108.78.14'}" in "Whitelisted IP address" and Save.`;
+      diagnosticAdvice = `🚨 IP Whitelist Required on ${matchedRegion || 'Delta Exchange'}! Detected IP: [ ${detectedIp || 'Unknown'} ]. Paste this IP in Delta API Key Whitelist Settings.`;
     } else if (lastErrorCode === 'invalid_api_key') {
-      diagnosticAdvice = `Invalid API Key (invalid_api_key). Delta Exchange does not recognize this key. Please check:
-1. Is your account on Delta India (india.delta.exchange) or Delta Global (delta.exchange)? Switch the region button above accordingly.
-2. Did you create this key on Delta Testnet (demo) instead of Live Delta? Live keys are required.
-3. Check for any missing or truncated characters.`;
+      diagnosticAdvice = `Invalid API Key (invalid_api_key). Verify your Delta region (India vs Global) and ensure Live keys are used.`;
     } else if (lastErrorCode === 'signature_mismatch' || lastErrorCode === 'invalid_signature') {
-      diagnosticAdvice = `Signature Mismatch on ${matchedRegion || 'Delta'}. Your API Secret does not match the API Key. Please re-copy the Secret from Delta.`;
-    } else if (lastErrorCode === 'expired_signature') {
-      diagnosticAdvice = `Timestamp Expired. Delta requires server clock to match within 5 seconds. Retrying...`;
+      diagnosticAdvice = `Signature Mismatch on ${matchedRegion || 'Delta'}. Re-verify your API Secret.`;
     } else if (lastErrorCode.includes('permission') || lastErrorCode.includes('scope')) {
-      diagnosticAdvice = `Missing Permissions. The API key must have "Read" and "Trade" permissions checked in Delta settings.`;
-    } else if (detectedIp && (lastErrorDetail.includes('401') || lastErrorDetail.includes('403'))) {
-      diagnosticAdvice = `🚨 Authentication or IP Whitelist Required on ${matchedRegion || 'Delta Exchange'}!
-Delta Exchange detected your server IP as: [ ${detectedIp} ]
-👉 Fix: Ensure "${detectedIp}" is added to "Whitelisted IP address" in Delta API Key settings, and ensure API Key & Secret are accurate.`;
+      diagnosticAdvice = `Missing Permissions: Enable both "Read" and "Trade" scopes on your Delta API key.`;
     }
 
     return {
       success: false,
       message: diagnosticAdvice,
+      accountStatus: 'DISCONNECTED',
     };
   }
 
   async getLatestCandles(symbol: string = 'BTCUSD', timeframe: string = '5m', count: number = 50): Promise<Candle[]> {
+    const minutes =
+      timeframe === '1m' ? 1 :
+      timeframe === '3m' ? 3 :
+      timeframe === '5m' ? 5 :
+      timeframe === '10m' ? 10 :
+      timeframe === '15m' ? 15 :
+      timeframe === '1h' ? 60 :
+      timeframe === '1d' ? 1440 : 5;
+    const days = Math.max(1, Math.ceil((count * minutes) / 1440) + 1);
+
     try {
-      let sym = symbol.toUpperCase().trim();
-      if (sym === 'BTC' || sym === 'BTCUSDT') sym = 'BTCUSD';
-      else if (sym === 'ETH' || sym === 'ETHUSDT') sym = 'ETHUSD';
-      else if (sym === 'SOL' || sym === 'SOLUSDT' || sym === 'SPL' || sym === 'SPLUSD') sym = 'SOLUSD';
-      else if (sym === 'XRP' || sym === 'XRPUSDT') sym = 'XRPUSD';
-
-      // Delta expects resolution like "1", "3", "5", "15", "30", "60", "120", "240", "D", "W"
-      const resolution = timeframe.replace('m', '');
-      const to = Math.floor(Date.now() / 1000);
-      const minutes = timeframe === '5m' ? 5 : (timeframe === '15m' ? 15 : (timeframe === '1h' ? 60 : 1));
-      const from = to - count * 60 * minutes;
-
-      const path = `/v2/chart/history?symbol=${sym}&resolution=${resolution}&from=${from}&to=${to}`;
-      const res = await fetch(`${this.baseUrl}${path}`);
-
-      if (res.ok) {
-        const data = await res.json();
-        if (data.result && data.result.t && data.result.t.length > 0) {
-          return data.result.t.map((t: number, i: number) => ({
-            timestamp: t * 1000,
-            open: Number(data.result.o[i]),
-            high: Number(data.result.h[i]),
-            low: Number(data.result.l[i]),
-            close: Number(data.result.c[i]),
-            volume: Number(data.result.v[i] || 0),
-          }));
-        }
+      const { candles } = await fetchRealHistoricalCandles(symbol, timeframe, days);
+      if (candles.length > 0) {
+        return candles.slice(-count);
       }
-    } catch {
-      // Fallback
-    }
-    return this.generateSimulatedCandles(count, 95000);
+    } catch {}
+
+    throw new Error(`Unable to fetch real Delta candles for ${symbol} (${timeframe}).`);
   }
 
   async placeOrder(order: OrderRequest): Promise<OrderResult> {
     let sym = order.symbol.toUpperCase().trim();
-    // Normalize coin aliases: ETH -> ETHUSD, SOL / SPL -> SOLUSD, XRP -> XRPUSD, BTC -> BTCUSD
     if (sym === 'BTC' || sym === 'BTCUSDT') sym = 'BTCUSD';
     else if (sym === 'ETH' || sym === 'ETHUSDT') sym = 'ETHUSD';
     else if (sym === 'SOL' || sym === 'SOLUSDT' || sym === 'SPL' || sym === 'SPLUSD') sym = 'SOLUSD';
     else if (sym === 'XRP' || sym === 'XRPUSDT') sym = 'XRPUSD';
+
+    // Handle paper trades cleanly without calling live exchange
+    if (order.paperTrade) {
+      let refPrice = order.price || 0;
+      if (!refPrice) {
+        try {
+          const candles = await this.getLatestCandles(sym, '1m', 2);
+          refPrice = candles[candles.length - 1]?.close || 0;
+        } catch {}
+      }
+      return {
+        success: true,
+        orderId: `PAPER-DELTA-${Date.now()}`,
+        symbol: sym,
+        side: order.side,
+        price: refPrice,
+        quantity: order.quantity,
+        status: 'FILLED',
+        message: `Paper Trade Simulated on Delta (${sym} @ ${refPrice})`,
+      };
+    }
 
     if (!this.apiKey || !this.apiSecret) {
       return {
@@ -277,15 +251,12 @@ Delta Exchange detected your server IP as: [ ${detectedIp} ]
         price: order.price || 0,
         quantity: order.quantity,
         status: 'REJECTED',
-        message: 'Delta API Key & Secret required for live order execution. Connect your broker in /brokers.',
+        message: 'Delta API Key & Secret required for live order execution. Connect your broker first.',
       };
     }
 
     try {
       const path = '/v2/orders';
-
-      // Verified live product_ids for Delta Exchange Perpetual Futures:
-      // BTCUSD: 27 | ETHUSD: 3136 | SOLUSD: 14823 | XRPUSD: 14969
       const knownProductIds: Record<string, number> = {
         'BTCUSD': 27,
         'ETHUSD': 3136,
@@ -296,47 +267,51 @@ Delta Exchange detected your server IP as: [ ${detectedIp} ]
       let productId: number | undefined = knownProductIds[sym];
       if (!productId) {
         try {
-          const prodRes = await fetch(`${this.baseUrl}/v2/products`);
+          const prodRes = await fetch(`${this.baseUrl}/v2/products`, { signal: AbortSignal.timeout(5000) });
           if (prodRes.ok) {
             const prodData = await prodRes.json();
             const list = Array.isArray(prodData.result) ? prodData.result : [];
             const match = list.find((p: any) => p.symbol === sym && p.contract_type === 'perpetual_futures') ||
                           list.find((p: any) => p.symbol === sym);
-            if (match?.id) {
-              productId = Number(match.id);
-            }
+            if (match?.id) productId = Number(match.id);
           }
         } catch {}
       }
 
-      // Set leverage on product if provided
       if (order.leverage && productId) {
         try {
           const levPath = '/v2/orders/leverage';
-          const levPayload = JSON.stringify({ product_id: productId, leverage: order.leverage.toString() });
+          const levPayload = JSON.stringify({ product_id: productId, leverage: String(order.leverage) });
           const levHeaders = this.getAuthHeaders('POST', levPath, '', levPayload);
-          await fetch(`${this.baseUrl}${levPath}`, {
+          const levRes = await fetch(`${this.baseUrl}${levPath}`, {
             method: 'POST',
             headers: levHeaders,
             body: levPayload,
           });
-        } catch {}
+          if (!levRes.ok) {
+            console.warn(`Delta leverage update returned HTTP ${levRes.status} for product ${productId}`);
+          }
+        } catch (levErr: any) {
+          console.warn('Delta leverage warning:', levErr.message);
+        }
       }
 
+      const contractSize = Math.max(1, Math.round(order.quantity));
       const payloadObj: any = {
         product_symbol: sym,
-        size: Math.max(1, Math.round(order.quantity)),
+        size: contractSize,
         side: order.side.toLowerCase(),
         order_type: order.orderType === 'LIMIT' ? 'limit_order' : 'market_order',
       };
-      if (productId) {
-        payloadObj.product_id = productId;
-      }
-      if (order.leverage) {
-        payloadObj.leverage = order.leverage.toString();
-      }
+      if (productId) payloadObj.product_id = productId;
       if (order.orderType === 'LIMIT' && order.price) {
         payloadObj.limit_price = order.price.toString();
+      }
+      if (order.stopLoss) {
+        payloadObj.bracket_stop_loss_price = order.stopLoss.toString();
+      }
+      if (order.takeProfit) {
+        payloadObj.bracket_take_profit_price = order.takeProfit.toString();
       }
 
       const payload = JSON.stringify(payloadObj);
@@ -350,30 +325,32 @@ Delta Exchange detected your server IP as: [ ${detectedIp} ]
 
       const data = await res.json();
       if (res.ok && data.success) {
+        const fillPrice = Number(data.result?.average_fill_price || data.result?.limit_price || data.result?.price || order.price || 0);
         return {
           success: true,
           orderId: data.result?.id?.toString() || `${Date.now()}`,
-          symbol: order.symbol,
+          symbol: sym,
           side: order.side,
-          price: Number(data.result?.price) || order.price || 0,
-          quantity: order.quantity,
+          price: fillPrice,
+          quantity: contractSize,
           status: 'FILLED',
           message: `Live Order Executed on Delta Exchange! Order ID: ${data.result?.id}`,
         };
       }
+
       return {
         success: false,
-        symbol: order.symbol,
+        symbol: sym,
         side: order.side,
         price: 0,
-        quantity: order.quantity,
+        quantity: contractSize,
         status: 'REJECTED',
         message: data.error?.message || data.error?.code || 'Delta order rejected',
       };
     } catch (err: any) {
       return {
         success: false,
-        symbol: order.symbol,
+        symbol: sym,
         side: order.side,
         price: 0,
         quantity: order.quantity,
@@ -384,46 +361,26 @@ Delta Exchange detected your server IP as: [ ${detectedIp} ]
   }
 
   async getPositions(): Promise<Position[]> {
-    if (!this.apiKey) return [];
+    if (!this.apiKey || !this.apiSecret) return [];
     try {
-      const path = '/v2/positions';
+      const path = '/v2/positions/margined';
       const headers = this.getAuthHeaders('GET', path);
       const res = await fetch(`${this.baseUrl}${path}`, { headers });
+      if (!res.ok) return [];
       const data = await res.json();
-      if (!data.result) return [];
-      return data.result.map((p: any) => ({
-        symbol: p.product_symbol,
-        side: p.size > 0 ? 'BUY' : 'SELL',
-        quantity: Math.abs(p.size),
-        averagePrice: Number(p.entry_price) || 0,
-        currentPrice: Number(p.mark_price) || 0,
-        unrealizedPnl: Number(p.unrealized_pnl) || 0,
-      }));
+      if (!Array.isArray(data.result)) return [];
+      return data.result
+        .filter((p: any) => Number(p.size) !== 0)
+        .map((p: any) => ({
+          symbol: p.product_symbol,
+          side: Number(p.size) > 0 ? 'BUY' : 'SELL',
+          quantity: Math.abs(Number(p.size)),
+          averagePrice: Number(p.entry_price) || 0,
+          currentPrice: Number(p.mark_price) || 0,
+          unrealizedPnl: Number(p.unrealized_pnl) || 0,
+        }));
     } catch {
       return [];
     }
-  }
-
-  private generateSimulatedCandles(count: number, basePrice: number): Candle[] {
-    const candles: Candle[] = [];
-    let current = basePrice;
-    const now = Date.now();
-    for (let i = count; i >= 0; i--) {
-      const change = (Math.random() - 0.49) * (basePrice * 0.002);
-      const open = current;
-      const close = current + change;
-      const high = Math.max(open, close) + Math.random() * (basePrice * 0.001);
-      const low = Math.min(open, close) - Math.random() * (basePrice * 0.001);
-      candles.push({
-        timestamp: now - i * 60 * 1000,
-        open: Number(open.toFixed(2)),
-        high: Number(high.toFixed(2)),
-        low: Number(low.toFixed(2)),
-        close: Number(close.toFixed(2)),
-        volume: Number((Math.random() * 5 + 0.5).toFixed(4)),
-      });
-      current = close;
-    }
-    return candles;
   }
 }

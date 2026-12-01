@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { 
   Play, 
   TrendingUp, 
@@ -79,6 +79,7 @@ export default function DashboardPage() {
     if (!confirmed) return;
 
     localStorage.removeItem('myalgo_access_token');
+    localStorage.removeItem('myalgo_access_permissions');
     document.cookie = 'myalgo_access_token=; Path=/; Expires=Thu, 01 Jan 1970 00:00:01 GMT;';
     window.location.reload();
   };
@@ -87,6 +88,18 @@ export default function DashboardPage() {
   const [cycleResult, setCycleResult] = useState<any>(null);
   const [lastUpdated, setLastUpdated] = useState<string>('');
   const [squaringOffId, setSquaringOffId] = useState<string | null>(null);
+  const hasHydratedConfig = useRef(false);
+
+  const getRawToken = () => {
+    if (typeof window === 'undefined') return '';
+    return localStorage.getItem('myalgo_access_token') || '';
+  };
+
+  const getAuthHeaders = (json: boolean = false): Record<string, string> => {
+    const h: Record<string, string> = { 'x-access-token': getRawToken() };
+    if (json) h['Content-Type'] = 'application/json';
+    return h;
+  };
 
   // Live Stats State (100% Real from Supabase & Broker)
   const [stats, setStats] = useState({
@@ -115,14 +128,15 @@ export default function DashboardPage() {
 
   // 4-Step Launch & Workflow Wizard State
   const [selectedBroker, setSelectedBroker] = useState<'DELTA' | 'DHAN' | 'METATRADER'>('DELTA');
-  const [selectedStrategy, setSelectedStrategy] = useState<'Strategy B' | 'Strategy C' | 'Strategy A'>('Strategy B');
+  const [selectedStrategy, setSelectedStrategy] = useState<'Strategy B' | 'Strategy C' | 'Strategy A'>('Strategy C');
   const [selectedTimeframe, setSelectedTimeframe] = useState<'1m' | '3m' | '5m' | '10m' | '15m' | '1h'>('5m');
   const [selectedSymbols, setSelectedSymbols] = useState<string[]>(['BTC', 'ETH', 'SOL', 'XRP']);
   const [allocatedCapital, setAllocatedCapital] = useState<number>(100000);
   const [riskPerTrade, setRiskPerTrade] = useState<number>(2);
-  const [selectedLeverage, setSelectedLeverage] = useState<number>(10);
-  const [maxTradesDay, setMaxTradesDay] = useState<number>(3);
-  const [maxDrawdownPct, setMaxDrawdownPct] = useState<number>(5);
+  const [leverageMode, setLeverageMode] = useState<'DYNAMIC' | 'MANUAL'>('DYNAMIC');
+  const [selectedLeverage, setSelectedLeverage] = useState<number>(5);
+  const [maxTradesDay, setMaxTradesDay] = useState<number>(5);
+  const [maxDrawdownPct, setMaxDrawdownPct] = useState<number>(10);
   const [isLaunchingAlgo, setIsLaunchingAlgo] = useState(false);
   const [showQuickConnectBroker, setShowQuickConnectBroker] = useState(false);
   const [accessPermissions, setAccessPermissions] = useState<{
@@ -134,13 +148,19 @@ export default function DashboardPage() {
   } | null>(null);
 
   // Compute Smart Auto Leverage based on strategy average SL and riskPerTrade
-  const getSmartAutoLeverage = () => {
+  const getSmartAutoLeverage = (risk = riskPerTrade, strat = selectedStrategy) => {
     let avgSlPct = 0.4; // 0.4% for Strategy B scalping
-    if (selectedStrategy === 'Strategy C') avgSlPct = 1.0;
-    if (selectedStrategy === 'Strategy A') avgSlPct = 1.2;
-    const raw = Math.ceil(riskPerTrade / avgSlPct);
+    if (strat === 'Strategy C') avgSlPct = 0.6;
+    if (strat === 'Strategy A') avgSlPct = 1.2;
+    const raw = Math.ceil(risk / avgSlPct);
     return Math.min(25, Math.max(1, raw));
   };
+
+  useEffect(() => {
+    if (leverageMode === 'DYNAMIC') {
+      setSelectedLeverage(getSmartAutoLeverage());
+    }
+  }, [riskPerTrade, selectedStrategy, leverageMode]);
 
   // Quick credentials input for modal
   const [quickCreds, setQuickCreds] = useState<Record<string, string>>({
@@ -162,37 +182,45 @@ export default function DashboardPage() {
   }, []);
 
   // Load Granular License Permissions (Decided by Access Code)
-  useEffect(() => {
+  const applyPermissions = () => {
     try {
       const saved = localStorage.getItem('myalgo_access_permissions');
       if (saved) {
         const parsed = JSON.parse(saved);
         setAccessPermissions(parsed);
 
-        // If active broker is not permitted in user's license, auto-switch to first allowed broker
         if (parsed.allowed_brokers && parsed.allowed_brokers.length > 0) {
           const mapped = parsed.allowed_brokers.map((b: string) => (b === 'MT5' ? 'METATRADER' : b));
-          if (!mapped.includes(selectedBroker)) {
+          setSelectedBroker((curr) => {
+            if (mapped.includes(curr)) return curr;
             const firstAllowed = mapped[0] as 'DELTA' | 'DHAN' | 'METATRADER';
-            setSelectedBroker(firstAllowed);
             if (firstAllowed === 'DHAN') {
-              setSelectedSymbols(['NIFTY', 'BANKNIFTY', 'RELIANCE', 'TATAMOTORS']);
+              setSelectedSymbols(['NIFTY', 'BANKNIFTY', 'RELIANCE', 'HDFCBANK']);
             } else if (firstAllowed === 'DELTA') {
               setSelectedSymbols(['BTC', 'ETH', 'SOL', 'XRP']);
             } else {
-              setSelectedSymbols(['EURUSD', 'XAUUSD', 'US30']);
+              setSelectedSymbols(['EURUSD', 'XAUUSD', 'NAS100']);
             }
-          }
+            return firstAllowed;
+          });
         }
 
-        // If active strategy is not permitted, auto-switch to first allowed strategy
         if (parsed.allowed_strategies && parsed.allowed_strategies.length > 0) {
-          if (!parsed.allowed_strategies.includes(selectedStrategy)) {
-            setSelectedStrategy(parsed.allowed_strategies[0] as any);
-          }
+          setSelectedStrategy((curr) => (parsed.allowed_strategies.includes(curr) ? curr : parsed.allowed_strategies[0]));
+        }
+
+        if (parsed.allowed_timeframes && parsed.allowed_timeframes.length > 0) {
+          setSelectedTimeframe((curr) => (parsed.allowed_timeframes.includes(curr) ? curr : parsed.allowed_timeframes[0]));
         }
       }
     } catch {}
+  };
+
+  useEffect(() => {
+    applyPermissions();
+    const handler = () => applyPermissions();
+    window.addEventListener('myalgo-permissions-updated', handler);
+    return () => window.removeEventListener('myalgo-permissions-updated', handler);
   }, []);
 
   const getUserTokenClean = () => {
@@ -260,8 +288,9 @@ export default function DashboardPage() {
 
   const fetchDashboardData = async () => {
     try {
-      // 1. Check local storage for kill switch
-      const localKill = localStorage.getItem('myalgo_kill_switch');
+      const tokClean = getUserTokenClean();
+      const killKey = `myalgo_kill_switch_${tokClean}`;
+      const localKill = localStorage.getItem(killKey) || localStorage.getItem('myalgo_kill_switch');
       if (localKill) {
         try {
           const parsed = JSON.parse(localKill);
@@ -272,8 +301,8 @@ export default function DashboardPage() {
         } catch {}
       }
 
-      // 2. Fetch live trades & stats from database
-      const tradesRes = await fetch('/api/trades');
+      // 2. Fetch live user-scoped trades & stats
+      const tradesRes = await fetch('/api/trades', { headers: getAuthHeaders() });
       const tradesData = await tradesRes.json();
       if (tradesData.success) {
         setActivePositions(tradesData.openPositions || []);
@@ -288,42 +317,59 @@ export default function DashboardPage() {
         }
       }
 
-      // 3. Fetch active strategy info & master algo switch state
-      const stratRes = await fetch('/api/strategies');
+      // 3. Fetch active user strategy & hydrate controls on first load
+      const stratRes = await fetch('/api/strategies', { headers: getAuthHeaders() });
       const stratData = await stratRes.json();
       if (stratData.success && stratData.strategy) {
         const s = stratData.strategy;
+        const params = s.parameters || s.params || {};
         if (s.is_active !== undefined) {
           setAlgoActive(Boolean(s.is_active));
         }
-        const syms = s.parameters?.symbols 
-          ? s.parameters.symbols.map((x: string) => x.replace('USD', '')) 
+        const syms = params.symbols
+          ? params.symbols.map((x: string) => x.replace('USD', ''))
           : (s.symbol ? s.symbol.split(',').map((x: string) => x.trim().replace('USD', '')) : ['BTC', 'ETH', 'SOL', 'XRP']);
         setActiveStrategyInfo({
           name: s.name || 'Strategy C',
           symbols: syms,
         });
+
+        if (!hasHydratedConfig.current) {
+          hasHydratedConfig.current = true;
+          if (s.broker_name) setSelectedBroker(s.broker_name);
+          if (s.name) setSelectedStrategy(s.name);
+          if (s.timeframe) setSelectedTimeframe(s.timeframe);
+          if (syms.length > 0) setSelectedSymbols(syms);
+          if (params.per_trade_risk_pct) setRiskPerTrade(Number(params.per_trade_risk_pct));
+          if (params.daily_loss_pct) setMaxDrawdownPct(Number(params.daily_loss_pct));
+          if (params.max_trades_per_day) setMaxTradesDay(Number(params.max_trades_per_day));
+          if (params.leverage_mode) setLeverageMode(params.leverage_mode === 'DYNAMIC' ? 'DYNAMIC' : 'MANUAL');
+          if (params.leverage) setSelectedLeverage(Number(params.leverage));
+        }
       }
 
-      // 4. Fetch risk & kill switch status from API
-      const riskRes = await fetch('/api/risk');
+      // 4. Fetch user-scoped risk & kill switch status from API
+      const riskRes = await fetch('/api/risk', { headers: getAuthHeaders() });
       const riskData = await riskRes.json();
       if (riskData) {
+        if (riskData.config?.maxDailyLossPct && !hasHydratedConfig.current) {
+          setMaxDrawdownPct(Number(riskData.config.maxDailyLossPct));
+        }
         const isServerActive = !!(riskData.isKillSwitchActive || riskData.config?.killSwitchActive);
         if (isServerActive) {
           setKillSwitchActive(true);
           setKillSwitchReason(riskData.killSwitchReason || 'Emergency Kill Switch engaged');
         } else {
-          // If server disarmed kill switch (e.g. 01:00 AM IST cycle reset), clear local daily-loss flag
           if (localKill) {
             try {
               const parsed = JSON.parse(localKill);
               if (parsed.reason?.toLowerCase().includes('daily loss')) {
+                localStorage.removeItem(killKey);
                 localStorage.removeItem('myalgo_kill_switch');
               }
             } catch {}
           }
-          const freshLocal = localStorage.getItem('myalgo_kill_switch');
+          const freshLocal = localStorage.getItem(killKey) || localStorage.getItem('myalgo_kill_switch');
           if (!freshLocal) {
             setKillSwitchActive(false);
             setKillSwitchReason(null);
@@ -332,14 +378,13 @@ export default function DashboardPage() {
       }
 
       // 5. Read connected brokers from user-scoped storage & backend sync
-      const token = getUserTokenClean();
       const savedBrokerStatus = localStorage.getItem(getStatusStorageKey());
       if (savedBrokerStatus) {
         setConnectedBrokers(JSON.parse(savedBrokerStatus));
       } else {
         try {
           const syncRes = await fetch('/api/brokers/sync', {
-            headers: { 'x-access-token': token },
+            headers: getAuthHeaders(),
           });
           const syncData = await syncRes.json();
           if (syncData.success && syncData.status) {
@@ -349,7 +394,7 @@ export default function DashboardPage() {
         } catch {}
       }
 
-      setLastUpdated(new Date().toLocaleTimeString());
+      setLastUpdated(new Date().toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata' }));
     } catch (err) {
       console.error('Failed to sync dashboard data:', err);
     }
@@ -373,7 +418,7 @@ export default function DashboardPage() {
   const triggerCycleNow = async () => {
     setIsRunningCycle(true);
     try {
-      const res = await fetch('/api/cron/trade-cycle');
+      const res = await fetch('/api/cron/trade-cycle', { headers: getAuthHeaders() });
       const data = await res.json();
       setCycleResult(data);
       await fetchDashboardData();
@@ -392,7 +437,7 @@ export default function DashboardPage() {
     try {
       const res = await fetch('/api/strategies', {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(true),
         body: JSON.stringify({ is_active: nextState }),
       });
       const data = await res.json();
@@ -411,22 +456,24 @@ export default function DashboardPage() {
   const handleTriggerKillSwitch = async () => {
     const confirmed = await showConfirm({
       title: 'EMERGENCY KILL SWITCH',
-      message: 'Immediately close all open trades, square off all positions across all brokers, and freeze trading engine?',
+      message: 'Immediately close all your open trades, square off active positions, and freeze your trading engine?',
       type: 'danger',
       confirmText: 'TRIGGER KILL SWITCH',
     });
     if (!confirmed) return;
 
     const reason = 'Manual emergency kill switch triggered from Dashboard';
+    const tokClean = getUserTokenClean();
     try {
-      localStorage.setItem('myalgo_kill_switch', JSON.stringify({ active: true, reason, timestamp: Date.now() }));
+      localStorage.setItem(`myalgo_kill_switch_${tokClean}`, JSON.stringify({ active: true, reason, timestamp: Date.now() }));
+      window.dispatchEvent(new Event('storage'));
     } catch {}
     setKillSwitchActive(true);
     setKillSwitchReason(reason);
     try {
       await fetch('/api/risk', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(true),
         body: JSON.stringify({ triggerEmergencyKill: true }),
       });
       await showAlert({
@@ -448,15 +495,18 @@ export default function DashboardPage() {
     });
     if (!confirmed) return;
 
+    const tokClean = getUserTokenClean();
     try {
+      localStorage.removeItem(`myalgo_kill_switch_${tokClean}`);
       localStorage.removeItem('myalgo_kill_switch');
+      window.dispatchEvent(new Event('storage'));
     } catch {}
     setKillSwitchActive(false);
     setKillSwitchReason(null);
     try {
       await fetch('/api/risk', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(true),
         body: JSON.stringify({ resetKillSwitch: true }),
       });
       await showAlert({
@@ -485,7 +535,7 @@ export default function DashboardPage() {
 
       const res = await fetch('/api/trades', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(true),
         body: JSON.stringify({
           action: 'SQUARE_OFF',
           tradeId: pos.id,
@@ -544,36 +594,44 @@ export default function DashboardPage() {
     try {
       await fetch('/api/risk', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(true),
         body: JSON.stringify({
           maxDailyLossPct: maxDrawdownPct,
           perTradeRiskPct: riskPerTrade,
           maxOpenTrades: maxTradesDay,
-          leverage: selectedLeverage,
           autoSyncWallet: true,
         }),
       });
 
-      await fetch('/api/strategies', {
+      const res = await fetch('/api/strategies', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(true),
         body: JSON.stringify({
           name: selectedStrategy,
           broker_name: selectedBroker,
-          symbols: selectedSymbols.map((s) => (selectedBroker === 'DELTA' ? `${s}USD` : s)),
+          symbols: selectedSymbols.map((s) => (selectedBroker === 'DELTA' && !s.endsWith('USD') ? `${s}USD` : s)),
           timeframe: selectedTimeframe,
-          risk_reward_ratio: selectedStrategy === 'Strategy B' ? 4 : 3,
-          max_trades_per_day: maxTradesDay,
+          dailyLossPct: maxDrawdownPct,
+          perTradeRiskPct: riskPerTrade,
+          maxTradesPerDay: maxTradesDay,
+          maxOpenTrades: maxTradesDay,
+          leverageMode,
+          leverage: selectedLeverage,
+          risk_reward_ratio: selectedStrategy === 'Strategy B' ? 3.5 : 3,
           is_active: true,
         }),
       });
+      const stratJson = await res.json();
+      if (!stratJson.success) {
+        throw new Error(stratJson.error || 'Failed to save strategy configuration');
+      }
 
       setAlgoActive(true);
       await triggerCycleNow();
 
       await showAlert({
         title: 'Algo Successfully Launched! 🚀',
-        message: `Algo engine is now LIVE and actively scanning ${selectedSymbols.join(', ')} on ${selectedTimeframe} candles with ${selectedStrategy} on ${selectedBroker}.\nRisk: ${riskPerTrade}% per trade • Leverage: ${selectedLeverage}x • Trailing SL: 35% per 100% market move • Max Trades: ${maxTradesDay}/day.`,
+        message: `Algo engine is now LIVE and scanning ${selectedSymbols.join(', ')} (${selectedTimeframe}) with ${selectedStrategy} on ${selectedBroker}.\nRisk: ${riskPerTrade}%/trade • Max Daily Loss: ${maxDrawdownPct}% • Leverage: ${selectedLeverage}x (${leverageMode}) • Trailing SL: +35% per 100% move • Max Trades: ${maxTradesDay}/day.`,
         type: 'success',
       });
     } catch (err: any) {
@@ -586,20 +644,24 @@ export default function DashboardPage() {
   const handleQuickConnect = async () => {
     setConnectingBroker(true);
     try {
-      const token = getUserTokenClean();
+      const rawTok = getRawToken();
       const credsToSend = selectedBroker === 'DHAN'
         ? { clientId: quickCreds.clientId, accessToken: quickCreds.accessToken }
         : selectedBroker === 'DELTA'
         ? { apiKey: quickCreds.apiKey, apiSecret: quickCreds.apiSecret, region: 'INDIA' }
-        : { bridgeSecret: quickCreds.bridgeSecret || 'mt5_bridge_secret_key_2026' };
+        : {
+            metaApiToken: quickCreds.metaApiToken,
+            metaApiAccountId: quickCreds.metaApiAccountId,
+            bridgeSecret: quickCreds.bridgeSecret,
+          };
 
       const res = await fetch('/api/brokers/sync', {
         method: 'POST',
-        headers: { 
+        headers: {
           'Content-Type': 'application/json',
-          'x-access-token': token,
+          'x-access-token': rawTok,
         },
-        body: JSON.stringify({ broker: selectedBroker, credentials: credsToSend, userId: token }),
+        body: JSON.stringify({ broker: selectedBroker, credentials: credsToSend }),
       });
       const data = await res.json();
       if (data.success) {
@@ -984,36 +1046,36 @@ export default function DashboardPage() {
                 Select Strategy
               </span>
               <span className="text-[10px] text-emerald-400 font-mono font-bold bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/20">
-                {selectedStrategy === 'Strategy B' ? '1:4 Risk-Reward' : '1:3 Risk-Reward'}
+                {selectedStrategy === 'Strategy B' ? '1:3.5 Risk-Reward' : '1:3 Risk-Reward'}
               </span>
             </div>
 
             {(() => {
               const allStrategies = [
-                { 
-                  id: 'Strategy B' as const, 
-                  title: 'Phantom AI Scalper', 
+                {
+                  id: 'Strategy B' as const,
+                  title: 'Phantom AI Scalper',
                   tag: 'SMC + ICT Engine',
-                  desc: 'BOS, Order Blocks & FVG confluences (1:4 RR)' 
+                  desc: 'BOS, Order Blocks & FVG confluences (1:3.5 RR)',
                 },
-                { 
-                  id: 'Strategy C' as const, 
-                  title: 'NY FVG Trend Bot', 
+                {
+                  id: 'Strategy C' as const,
+                  title: 'NY FVG Trend Bot',
                   tag: 'NY Killzone • FVG • 3-EMA',
-                  desc: 'Fair Value Gaps, 20/50/200 EMA & ADX confluence (1:3 RR)' 
+                  desc: 'Fair Value Gaps, 20/50/200 EMA & ADX confluence (1:3 RR)',
                 },
-                { 
-                  id: 'Strategy A' as const, 
-                  title: 'Trend Momentum Pro', 
+                {
+                  id: 'Strategy A' as const,
+                  title: 'Trend Momentum Pro',
                   tag: 'VWAP & SuperTrend',
-                  desc: 'Multi-indicator trend rider & dynamic trailing (1:3 RR)' 
+                  desc: 'Multi-indicator trend rider & dynamic trailing (1:3 RR)',
                 },
               ];
               const allowedStrats = accessPermissions?.allowed_strategies;
               const visibleStrategies = allowedStrats && allowedStrats.length > 0
                 ? allStrategies.filter((s) => allowedStrats.includes(s.id))
-                : allStrategies.slice(0, 2);
-              const stratGridCols = visibleStrategies.length === 1 ? 'grid-cols-1' : visibleStrategies.length === 2 ? 'grid-cols-2' : 'grid-cols-3';
+                : allStrategies;
+              const stratGridCols = visibleStrategies.length === 1 ? 'grid-cols-1' : visibleStrategies.length === 2 ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1 sm:grid-cols-3';
 
               return (
                 <div className={`grid ${stratGridCols} gap-2`}>
@@ -1053,7 +1115,7 @@ export default function DashboardPage() {
                   ? ['NIFTY', 'BANKNIFTY', 'RELIANCE', 'HDFCBANK', 'TATAMOTORS', 'INFY']
                   : selectedBroker === 'DELTA'
                   ? ['BTC', 'ETH', 'SOL', 'XRP']
-                  : ['EURUSD', 'XAUUSD', 'US30']
+                  : ['EURUSD', 'XAUUSD', 'NAS100', 'US30']
                 ).map((sym) => {
                   const isSelected = selectedSymbols.includes(sym);
                   return (
@@ -1085,37 +1147,39 @@ export default function DashboardPage() {
               <div className="flex items-center justify-between">
                 <span className="text-slate-400 text-[10px] font-bold uppercase tracking-wider">Strategy Timeframe:</span>
                 <span className="text-[10px] text-cyan-400 font-mono font-bold">
-                  {selectedTimeframe === '5m' ? '5m (Standard SMC)' : selectedTimeframe}
+                  {selectedTimeframe === '5m' ? '5m (Standard SMC)' : selectedTimeframe === '1m' ? '1m (NyFVG Native)' : selectedTimeframe}
                 </span>
               </div>
-              <div className="grid grid-cols-6 gap-1">
+              <div className="grid grid-cols-3 sm:grid-cols-6 gap-1">
                 {[
-                  { id: '1m', label: '1m', desc: 'Scalp' },
+                  { id: '1m', label: '1m', desc: 'NyFVG' },
                   { id: '3m', label: '3m', desc: 'Fast' },
                   { id: '5m', label: '5m', desc: 'Recommended', isRecommended: true },
                   { id: '10m', label: '10m', desc: 'Pullback' },
                   { id: '15m', label: '15m', desc: 'Structure' },
                   { id: '1h', label: '1h', desc: 'Macro' },
-                ].map((tf) => {
-                  const isSel = selectedTimeframe === tf.id;
-                  return (
-                    <button
-                      key={tf.id}
-                      type="button"
-                      onClick={() => setSelectedTimeframe(tf.id as any)}
-                      className={`p-1.5 rounded-lg text-center border transition-all ${
-                        isSel
-                          ? 'bg-cyan-500/20 border-cyan-500 text-cyan-300 font-bold shadow-sm'
-                          : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white hover:bg-slate-850'
-                      }`}
-                    >
-                      <div className="text-xs font-mono font-bold">{tf.label}</div>
-                      <div className={`text-[8px] truncate ${tf.isRecommended ? 'text-emerald-400 font-semibold' : 'text-slate-500'}`}>
-                        {tf.desc}
-                      </div>
-                    </button>
-                  );
-                })}
+                ]
+                  .filter((tf) => !accessPermissions?.allowed_timeframes?.length || accessPermissions.allowed_timeframes.includes(tf.id))
+                  .map((tf) => {
+                    const isSel = selectedTimeframe === tf.id;
+                    return (
+                      <button
+                        key={tf.id}
+                        type="button"
+                        onClick={() => setSelectedTimeframe(tf.id as any)}
+                        className={`p-1.5 rounded-lg text-center border transition-all ${
+                          isSel
+                            ? 'bg-cyan-500/20 border-cyan-500 text-cyan-300 font-bold shadow-sm'
+                            : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white hover:bg-slate-850'
+                        }`}
+                      >
+                        <div className="text-xs font-mono font-bold">{tf.label}</div>
+                        <div className={`text-[8px] truncate ${tf.isRecommended ? 'text-emerald-400 font-semibold' : 'text-slate-500'}`}>
+                          {tf.desc}
+                        </div>
+                      </button>
+                    );
+                  })}
               </div>
             </div>
           </div>
@@ -1130,9 +1194,9 @@ export default function DashboardPage() {
               <span className="text-[10px] text-slate-400 font-mono">Circuit Shield</span>
             </div>
 
-            <div className="grid grid-cols-3 gap-2.5 text-xs">
+            <div className="grid grid-cols-2 gap-2.5 text-xs">
               <div>
-                <label className="text-[10px] text-slate-400 block mb-1 font-semibold">Risk / Trade</label>
+                <label className="text-[10px] text-slate-400 block mb-1 font-semibold">Risk / Trade (%)</label>
                 <select
                   value={riskPerTrade}
                   onChange={(e) => setRiskPerTrade(Number(e.target.value))}
@@ -1142,11 +1206,27 @@ export default function DashboardPage() {
                   <option value={1}>1.0%</option>
                   <option value={2}>2.0% (Opt)</option>
                   <option value={3}>3.0%</option>
+                  <option value={5}>5.0%</option>
                 </select>
               </div>
 
               <div>
-                <label className="text-[10px] text-slate-400 block mb-1 font-semibold">Max Trades/Day</label>
+                <label className="text-[10px] text-slate-400 block mb-1 font-semibold">Overall Daily Risk (%)</label>
+                <select
+                  value={maxDrawdownPct}
+                  onChange={(e) => setMaxDrawdownPct(Number(e.target.value))}
+                  className="w-full bg-slate-900 border border-slate-800 rounded-xl px-2.5 py-2 text-rose-300 font-mono text-xs font-bold outline-none focus:border-rose-500"
+                >
+                  <option value={3}>3% Daily Cap</option>
+                  <option value={5}>5% Daily Cap</option>
+                  <option value={10}>10% Daily Cap</option>
+                  <option value={15}>15% Daily Cap</option>
+                  <option value={20}>20% Daily Cap</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="text-[10px] text-slate-400 block mb-1 font-semibold">Max Trades / Day</label>
                 <select
                   value={maxTradesDay}
                   onChange={(e) => setMaxTradesDay(Number(e.target.value))}
@@ -1154,8 +1234,9 @@ export default function DashboardPage() {
                 >
                   <option value={1}>1 Trade</option>
                   <option value={2}>2 Trades</option>
-                  <option value={3}>3 Trades (Opt)</option>
-                  <option value={5}>5 Trades</option>
+                  <option value={3}>3 Trades</option>
+                  <option value={5}>5 Trades (Opt)</option>
+                  <option value={10}>10 Trades</option>
                 </select>
               </div>
 
@@ -1164,8 +1245,11 @@ export default function DashboardPage() {
                   <label className="text-[10px] text-slate-400 font-semibold">Leverage</label>
                   <button
                     type="button"
-                    onClick={() => setSelectedLeverage(getSmartAutoLeverage())}
-                    className="text-[9px] text-amber-400 font-mono hover:underline"
+                    onClick={() => {
+                      setLeverageMode('DYNAMIC');
+                      setSelectedLeverage(getSmartAutoLeverage());
+                    }}
+                    className={`text-[9px] font-mono hover:underline ${leverageMode === 'DYNAMIC' ? 'text-emerald-400 font-bold' : 'text-amber-400'}`}
                     title="Smart Safe leverage calculated from SL distance"
                   >
                     Auto ({getSmartAutoLeverage()}x)
@@ -1173,14 +1257,17 @@ export default function DashboardPage() {
                 </div>
                 <select
                   value={selectedLeverage}
-                  onChange={(e) => setSelectedLeverage(Number(e.target.value))}
+                  onChange={(e) => {
+                    setLeverageMode('MANUAL');
+                    setSelectedLeverage(Number(e.target.value));
+                  }}
                   className="w-full bg-slate-900 border border-slate-800 rounded-xl px-2.5 py-2 text-white font-mono text-xs font-bold outline-none focus:border-emerald-500"
                 >
-                  <option value={getSmartAutoLeverage()}>⚡ Smart Auto ({getSmartAutoLeverage()}x)</option>
-                  <option value={1}>1x Spot</option>
-                  <option value={5}>5x Safe</option>
-                  <option value={10}>10x Standard</option>
-                  <option value={20}>20x Max</option>
+                  {Array.from(new Set([getSmartAutoLeverage(), 1, 3, 5, 10, 20])).sort((a, b) => a - b).map((lev) => (
+                    <option key={lev} value={lev}>
+                      {lev === getSmartAutoLeverage() ? `⚡ ${lev}x (Smart Auto)` : `${lev}x Leverage`}
+                    </option>
+                  ))}
                 </select>
               </div>
             </div>
@@ -1225,7 +1312,7 @@ export default function DashboardPage() {
                 </div>
               </div>
 
-              <div className="flex items-center gap-2.5 self-start sm:self-auto shrink-0">
+              <div className="flex items-center gap-2.5 flex-wrap self-start sm:self-auto shrink-0">
                 <button
                   type="button"
                   onClick={handleLaunchAlgo}
@@ -1337,18 +1424,37 @@ export default function DashboardPage() {
                   </div>
                 </>
               ) : (
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-slate-300">MT5 Bridge Secret / Token</label>
-                  <input
-                    type="password"
-                    value={quickCreds.bridgeSecret || ''}
-                    onChange={(e) => setQuickCreds({ ...quickCreds, bridgeSecret: e.target.value })}
-                    placeholder="mt5_bridge_secret_key_2026"
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white font-mono text-xs focus:border-cyan-500 outline-none"
-                  />
-                  <p className="text-[10px] text-slate-500">
-                    Connects directly to your MT5 bridge runner or MetaApi cloud terminal.
-                  </p>
+                <div className="space-y-3">
+                  <div className="space-y-1">
+                    <label className="text-xs font-semibold text-slate-300">MetaApi Cloud Token (Optional)</label>
+                    <input
+                      type="password"
+                      value={quickCreds.metaApiToken || ''}
+                      onChange={(e) => setQuickCreds({ ...quickCreds, metaApiToken: e.target.value })}
+                      placeholder="metaapi-token-..."
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white font-mono text-xs focus:border-cyan-500 outline-none"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-xs font-semibold text-slate-300">MetaApi Account ID (Optional)</label>
+                    <input
+                      type="text"
+                      value={quickCreds.metaApiAccountId || ''}
+                      onChange={(e) => setQuickCreds({ ...quickCreds, metaApiAccountId: e.target.value })}
+                      placeholder="account-uuid-..."
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white font-mono text-xs focus:border-cyan-500 outline-none"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-xs font-semibold text-slate-300">MT5 Local Bridge Secret (Optional)</label>
+                    <input
+                      type="password"
+                      value={quickCreds.bridgeSecret || ''}
+                      onChange={(e) => setQuickCreds({ ...quickCreds, bridgeSecret: e.target.value })}
+                      placeholder="your-bridge-secret"
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white font-mono text-xs focus:border-cyan-500 outline-none"
+                    />
+                  </div>
                 </div>
               )}
             </div>
@@ -1433,7 +1539,7 @@ export default function DashboardPage() {
           </div>
           <div className="mt-3 flex items-baseline gap-2">
             <span className={`text-xl sm:text-2xl font-black font-mono tracking-tight ${stats.todayPnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
-              {stats.todayPnl >= 0 ? '+' : ''}{stats.todayPnl.toFixed(2)} USDT
+              {stats.todayPnl >= 0 ? '+' : ''}₹{stats.todayPnl.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </span>
           </div>
           <p className="text-[11px] text-slate-400 mt-2 flex items-center gap-1.5">
@@ -1463,8 +1569,10 @@ export default function DashboardPage() {
           </p>
           <p className="text-[10px] text-slate-400 mt-0.5 truncate">
             {activeStrategyInfo.name === 'Strategy B'
-              ? 'Phantom AI (SMC + ICT: OB • FVG • 1:4 RR)'
-              : '6 Setups Engine (PDH/PDL Sweeps • 1:3 RR)'}
+              ? 'Phantom AI (SMC + ICT: OB • FVG • 1:3.5 RR)'
+              : activeStrategyInfo.name === 'Strategy C'
+              ? 'NY FVG Trend Bot (Killzone • 3-EMA • ADX • 1:3 RR)'
+              : 'Trend Momentum Pro (VWAP & SuperTrend • 1:3 RR)'}
           </p>
         </div>
 
@@ -1526,8 +1634,11 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      {/* 🟢 LIVE DELTA CHART & AUTOMATED SMC/ICT BOT VISION */}
-      <LiveChartViewer initialSymbol="BTCUSD" />
+      {/* Live Market Chart & Automated Strategy Vision */}
+      <LiveChartViewer
+        initialSymbol={selectedBroker === 'DHAN' ? 'NIFTY' : selectedBroker === 'METATRADER' ? 'EURUSD' : 'BTCUSD'}
+        strategyName={selectedStrategy}
+      />
 
       {/* 🔴 ACTIVE LIVE POSITIONS (Real-time telemetry) */}
       <div className="p-5 sm:p-7 rounded-3xl bg-slate-900/90 border border-slate-800 shadow-2xl backdrop-blur-xl space-y-4">
@@ -1551,7 +1662,7 @@ export default function DashboardPage() {
             </div>
             <p className="text-sm font-semibold text-slate-300">No open positions currently active.</p>
             <p className="text-slate-500 max-w-md mx-auto">
-              Scanning order books across [{activeStrategyInfo.symbols.join(', ')}] for high-probability SMC liquidity sweeps & breakout confluence.
+              Scanning live market feeds across [{activeStrategyInfo.symbols.join(', ')}] for {activeStrategyInfo.name === 'Strategy C' ? 'NY Killzone FVG & 3-EMA Trend setups' : activeStrategyInfo.name === 'Strategy B' ? 'SMC liquidity sweeps & Order Block setups' : 'momentum breakout setups'}.
             </p>
           </div>
         ) : (
@@ -1609,7 +1720,7 @@ export default function DashboardPage() {
                       <div>
                         <span className="text-slate-500 text-[10px] block">Unrealized P&L</span>
                         <span className={`font-mono font-black text-lg ${isProfitable ? 'text-emerald-400' : 'text-rose-400'}`}>
-                          {isProfitable ? '+' : ''}{pnl.toFixed(2)} USDT
+                          {isProfitable ? '+' : ''}₹{pnl.toFixed(2)}
                         </span>
                       </div>
 
@@ -1672,7 +1783,7 @@ export default function DashboardPage() {
                         <td className={`py-4 px-4 text-right font-black ${
                           isProfitable ? 'text-emerald-400' : 'text-rose-400'
                         }`}>
-                          {isProfitable ? '+' : ''}{pnl.toFixed(2)} USDT
+                          {isProfitable ? '+' : ''}₹{pnl.toFixed(2)}
                         </td>
                         <td className="py-4 px-4 text-center">
                           <button
@@ -1715,7 +1826,7 @@ export default function DashboardPage() {
                   <div className="flex items-center justify-between">
                     <span className="font-bold text-white font-mono">{tr.symbol}</span>
                     <span className={`font-black font-mono text-sm ${Number(tr.pnl || 0) >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
-                      {Number(tr.pnl || 0) >= 0 ? `+${tr.pnl}` : tr.pnl} USDT
+                      {Number(tr.pnl || 0) >= 0 ? '+' : ''}₹{Number(tr.pnl || 0).toFixed(2)}
                     </span>
                   </div>
                   <div className="flex items-center justify-between text-slate-400 text-[11px]">
@@ -1766,7 +1877,7 @@ export default function DashboardPage() {
                       </td>
                       <td className="py-3.5 px-4 text-xs font-sans text-slate-400">{tr.notes || 'SMC Confluence Target Hit'}</td>
                       <td className={`py-3.5 px-4 text-right font-black ${Number(tr.pnl || 0) >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
-                        {Number(tr.pnl || 0) >= 0 ? `+${tr.pnl}` : tr.pnl} USDT
+                        {Number(tr.pnl || 0) >= 0 ? '+' : ''}₹{Number(tr.pnl || 0).toFixed(2)}
                       </td>
                     </tr>
                   ))}
@@ -1819,7 +1930,7 @@ export default function DashboardPage() {
                 <span>2. High Financial Capital & Leverage Risk</span>
               </div>
               <p>
-                Trading in leveraged financial instruments (Crypto Perpetual Futures, NSE/BSE Equity Futures & Options, and Forex/CFDs) involves a high degree of risk and is not suitable for all investors. High leverage can amplify losses just as it can amplify gains. You may incur losses equal to or exceeding your total deposited capital. Past backtested performance and forward-simulated metrics are purely hypothetical and do not guarantee future profits.
+                Trading in leveraged financial instruments (Crypto Perpetual Futures, NSE/BSE Equity Futures & Options, and Forex/CFDs) involves a high degree of risk and is not suitable for all investors. High leverage can amplify losses just as it can amplify gains. You may incur losses equal to or exceeding your total deposited capital. Past simulated performance and forward-tested metrics are purely hypothetical and do not guarantee future profits.
               </p>
             </div>
 
@@ -1829,7 +1940,7 @@ export default function DashboardPage() {
                 <span>3. Third-Party Broker API & Execution Latency</span>
               </div>
               <p>
-                All orders are dispatched directly to your private, self-managed broker account (Delta Exchange, DhanHQ, or MetaTrader 5) via public API endpoints using your personal API keys. The platform operators have zero access or custody of your funds. We accept no responsibility for API outages, broker scheduled downtime, network latency, order slippage, rejected orders, exchange trading pauses, or forced liquidations.
+                All orders are dispatched directly to your private, self-managed exchange or broker account via official API endpoints using your personal API keys. The platform operators have zero access or custody of your funds. We accept no responsibility for API outages, broker scheduled downtime, network latency, order slippage, rejected orders, exchange trading pauses, or forced liquidations.
               </p>
             </div>
 

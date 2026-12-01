@@ -5,7 +5,6 @@ import { usePathname } from 'next/navigation';
 import { Sidebar } from '@/components/Sidebar';
 import { AccessGuard } from '@/components/AccessGuard';
 import { Menu, Activity, AlertOctagon, Sun, Moon, LogOut } from 'lucide-react';
-import Link from 'next/link';
 import { useModal } from '@/context/ModalContext';
 import { useTheme } from '@/context/ThemeContext';
 
@@ -27,6 +26,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     if (!confirmed) return;
 
     localStorage.removeItem('myalgo_access_token');
+    localStorage.removeItem('myalgo_access_permissions');
     document.cookie = 'myalgo_access_token=; Path=/; Expires=Thu, 01 Jan 1970 00:00:01 GMT;';
     window.location.reload();
   };
@@ -34,7 +34,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const checkKill = () => {
       try {
-        const item = localStorage.getItem('myalgo_kill_switch');
+        const tok = (localStorage.getItem('myalgo_access_token') || 'DEFAULT').trim().toUpperCase();
+        const item = localStorage.getItem(`myalgo_kill_switch_${tok}`) || localStorage.getItem('myalgo_kill_switch');
         if (item) {
           const parsed = JSON.parse(item);
           setKillSwitchActive(!!parsed.active);
@@ -61,14 +62,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       confirmText: 'Disarm Kill Switch',
     });
     if (!confirmed) return;
+    const tok = (localStorage.getItem('myalgo_access_token') || 'DEFAULT').trim().toUpperCase();
+    const rawToken = localStorage.getItem('myalgo_access_token') || '';
     try {
+      localStorage.removeItem(`myalgo_kill_switch_${tok}`);
       localStorage.removeItem('myalgo_kill_switch');
+      window.dispatchEvent(new Event('storage'));
     } catch {}
     setKillSwitchActive(false);
     try {
       await fetch('/api/risk', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-access-token': rawToken,
+        },
         body: JSON.stringify({ resetKillSwitch: true }),
       });
       await showAlert({

@@ -1,4 +1,5 @@
 import { getAdminSupabase } from '@/lib/supabase';
+import { getSafeDataDir } from '@/lib/storage/dataDir';
 import fs from 'fs';
 import path from 'path';
 
@@ -66,23 +67,16 @@ export const MASTER_FALLBACK_TOKENS: AccessToken[] = [
   },
 ];
 
-const DATA_DIR = path.join(process.cwd(), 'data');
-const TOKENS_FILE = path.join(DATA_DIR, 'access_tokens.json');
-
-function ensureDataDir() {
-  try {
-    if (!fs.existsSync(DATA_DIR)) {
-      fs.mkdirSync(DATA_DIR, { recursive: true });
-    }
-  } catch {}
+function getTokensFilePath() {
+  return path.join(getSafeDataDir(), 'access_tokens.json');
 }
 
 function loadTokensFromFile(): Map<string, AccessToken> {
   const map = new Map<string, AccessToken>();
-  ensureDataDir();
+  const tokensFile = getTokensFilePath();
   try {
-    if (fs.existsSync(TOKENS_FILE)) {
-      const content = fs.readFileSync(TOKENS_FILE, 'utf8');
+    if (fs.existsSync(tokensFile)) {
+      const content = fs.readFileSync(tokensFile, 'utf8');
       const parsed = JSON.parse(content);
       if (Array.isArray(parsed)) {
         for (const t of parsed) {
@@ -97,9 +91,9 @@ function loadTokensFromFile(): Map<string, AccessToken> {
 }
 
 function saveTokensToFile(tokens: AccessToken[]) {
-  ensureDataDir();
+  const tokensFile = getTokensFilePath();
   try {
-    fs.writeFileSync(TOKENS_FILE, JSON.stringify(tokens, null, 2), 'utf8');
+    fs.writeFileSync(tokensFile, JSON.stringify(tokens, null, 2), 'utf8');
   } catch (e) {
     console.error('Failed to write tokens to local file:', e);
   }
@@ -155,7 +149,8 @@ export async function getAllAccessTokens(): Promise<AccessToken[]> {
     }
   } catch {}
 
-  // 4. Fetch from system_logs (persistent fallback when access_tokens table is not yet migrated in Supabase)
+  // 4. Fetch from system_logs (authoritative audit trail across serverless instances)
+  let hasRemoteEvents = false;
   try {
     const { data: logs, error: logErr } = await supabase
       .from('system_logs')
@@ -164,13 +159,14 @@ export async function getAllAccessTokens(): Promise<AccessToken[]> {
       .order('timestamp', { ascending: true }); // ascending so latest update overrides older ones
 
     if (!logErr && Array.isArray(logs)) {
+      hasRemoteEvents = logs.length > 0;
       for (const row of logs) {
         if (row.metadata && row.metadata.code) {
           const m = row.metadata;
           const code = String(m.code).toUpperCase();
           const existing = tokenMap.get(code);
 
-          // If this log event explicitly toggled is_active, respect it
+          // Latest Supabase event overrides local/table snapshot
           tokenMap.set(code, {
             id: m.id || existing?.id || row.id,
             code: code,
@@ -178,7 +174,7 @@ export async function getAllAccessTokens(): Promise<AccessToken[]> {
             is_active: m.is_active !== undefined ? m.is_active : (existing?.is_active ?? true),
             max_uses: m.max_uses ?? existing?.max_uses ?? 10,
             used_count: Math.max(m.used_count ?? 0, existing?.used_count ?? 0),
-            expires_at: m.expires_at || existing?.expires_at || null,
+            expires_at: m.expires_at ?? existing?.expires_at ?? null,
             created_at: m.created_at || existing?.created_at || row.timestamp,
             created_by: m.created_by || existing?.created_by || 'ADMIN',
             allowed_brokers: m.allowed_brokers || existing?.allowed_brokers || ['DELTA', 'DHAN', 'MT5'],
@@ -193,13 +189,15 @@ export async function getAllAccessTokens(): Promise<AccessToken[]> {
     console.error('Failed to query tokens from system_logs:', err);
   }
 
-  // 5. Re-apply local overrides from disk in case local was updated right now
-  localTokens.forEach((t, code) => {
-    const existing = tokenMap.get(code);
-    if (existing) {
-      existing.is_active = t.is_active; // Local active/pause status always respected
-    }
-  });
+  // Only preserve local overrides when remote system_logs isn't active
+  if (!hasRemoteEvents) {
+    localTokens.forEach((t, code) => {
+      const existing = tokenMap.get(code);
+      if (existing) {
+        existing.is_active = t.is_active;
+      }
+    });
+  }
 
   const allTokens = Array.from(tokenMap.values()).sort(
     (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
@@ -222,35 +220,45 @@ export async function createAccessToken(
   created_by?: string,
   allowed_brokers: ('DELTA' | 'DHAN' | 'MT5')[] = ['DELTA', 'DHAN', 'MT5'],
   allowed_strategies: ('Strategy B' | 'Strategy C' | 'Strategy A')[] = ['Strategy B', 'Strategy C', 'Strategy A'],
-  commission_rate: number = 20
+  commission_rate: number = 20,
+  allowed_timeframes: ('1m' | '3m' | '5m' | '10m' | '15m' | '1h')[] = ['1m', '3m', '5m', '10m', '15m', '1h']
 ): Promise<{ success: boolean; token?: AccessToken; error?: string }> {
   const cleanCode = code.trim().toUpperCase();
   if (!cleanCode) {
     return { success: false, error: 'Token code is required' };
   }
 
+  const currentTokens = await getAllAccessTokens();
+  if (currentTokens.some((t) => t.code === cleanCode)) {
+    return { success: false, error: `Access code "${cleanCode}" already exists. Use a unique code.` };
+  }
+
   const expiresAt = expires_in_days 
     ? new Date(Date.now() + Number(expires_in_days) * 24 * 60 * 60 * 1000).toISOString()
     : null;
+
+  const parsedCommission = Number(commission_rate);
+  const validCommission = !isNaN(parsedCommission) && parsedCommission >= 0 && parsedCommission <= 100
+    ? parsedCommission
+    : 20;
 
   const tokenObj: AccessToken = {
     id: `tok-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
     code: cleanCode,
     label: label.trim() || 'Trader Access',
     is_active: true,
-    max_uses: Number(max_uses) || 10,
+    max_uses: Math.max(1, Number(max_uses) || 10),
     used_count: 0,
     expires_at: expiresAt,
     created_at: new Date().toISOString(),
     created_by: created_by || 'ADMIN',
     allowed_brokers: allowed_brokers && allowed_brokers.length > 0 ? allowed_brokers : ['DELTA', 'DHAN', 'MT5'],
     allowed_strategies: allowed_strategies && allowed_strategies.length > 0 ? allowed_strategies : ['Strategy B', 'Strategy C', 'Strategy A'],
-    allowed_timeframes: ['1m', '3m', '5m', '10m', '15m', '1h'],
-    commission_rate: Number(commission_rate) || 20,
+    allowed_timeframes: allowed_timeframes && allowed_timeframes.length > 0 ? allowed_timeframes : ['1m', '3m', '5m', '10m', '15m', '1h'],
+    commission_rate: validCommission,
   };
 
   // 1. Immediately persist locally
-  const currentTokens = await getAllAccessTokens();
   const filtered = currentTokens.filter(t => t.code !== cleanCode);
   filtered.unshift(tokenObj);
   saveTokensToFile(filtered);
@@ -302,12 +310,12 @@ export async function updateAccessTokenStatus(
   // 1. Instantly update local disk file
   saveTokensToFile(tokens);
 
-  // 2. Try updating in access_tokens table
+  // 2. Try updating in access_tokens table (filter strictly by unique code to avoid UUID cast errors)
   try {
     await supabase
       .from('access_tokens')
       .update({ is_active })
-      .or(`id.eq.${target.id},code.eq.${target.code}`);
+      .eq('code', target.code);
   } catch {}
 
   // 3. ALWAYS insert into system_logs to guarantee global persistence across instances
@@ -350,6 +358,10 @@ export async function verifyAccessTokenStatusOnly(
 
   if (token.expires_at && new Date(token.expires_at).getTime() < Date.now()) {
     return { valid: false, message: 'This access code has expired.' };
+  }
+
+  if (token.max_uses <= 0 || (token.used_count || 0) > token.max_uses) {
+    return { valid: false, message: 'This access code usage limit has been exceeded.' };
   }
 
   return {
@@ -397,12 +409,12 @@ export async function verifyAndConsumeAccessToken(
   // Update local file
   saveTokensToFile(tokens);
 
-  // Try updating in access_tokens table
+  // Try updating in access_tokens table (strictly by unique code)
   try {
     await supabase
       .from('access_tokens')
       .update({ used_count: newCount })
-      .or(`id.eq.${token.id},code.eq.${token.code}`);
+      .eq('code', token.code);
   } catch {}
 
   // Update in system_logs

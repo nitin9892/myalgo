@@ -37,6 +37,7 @@ export async function POST(request: Request) {
       expires_in_days,
       allowed_brokers,
       allowed_strategies,
+      allowed_timeframes,
       commission_rate
     } = body;
     if (!code) {
@@ -51,11 +52,13 @@ export async function POST(request: Request) {
       auth.email || 'ADMIN',
       allowed_brokers,
       allowed_strategies,
-      commission_rate !== undefined ? Number(commission_rate) : 20
+      commission_rate !== undefined ? Number(commission_rate) : 20,
+      allowed_timeframes
     );
 
     if (!result.success) {
-      return NextResponse.json({ error: result.error || 'Failed to generate token' }, { status: 500 });
+      const status = result.error?.includes('already exists') ? 409 : 500;
+      return NextResponse.json({ error: result.error || 'Failed to generate token' }, { status });
     }
 
     return NextResponse.json({ success: true, token: result.token });
@@ -104,7 +107,10 @@ export async function DELETE(request: Request) {
 
     // Revoke token on delete
     const result = await updateAccessTokenStatus(id, false);
-    return NextResponse.json({ success: result.success });
+    if (!result.success) {
+      return NextResponse.json({ success: false, error: result.error || 'Token not found' }, { status: 404 });
+    }
+    return NextResponse.json({ success: true });
   } catch (err: any) {
     return NextResponse.json({ error: err.message }, { status: 500 });
   }

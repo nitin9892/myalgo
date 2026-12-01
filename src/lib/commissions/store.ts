@@ -1,8 +1,9 @@
 import fs from 'fs';
 import path from 'path';
 import { getAllAccessTokens } from '@/lib/auth/tokenStorage';
-import { loadForwardTestState, cleanUserId } from '@/lib/forward_test/store';
+import { loadForwardTestStateAsync, cleanUserId } from '@/lib/forward_test/store';
 import { getAdminSupabase } from '@/lib/supabase';
+import { getSafeDataDir } from '@/lib/storage/dataDir';
 
 export interface UserCommissionRecord {
   userId: string;
@@ -40,8 +41,9 @@ export interface CommissionSettings {
   }>;
 }
 
-const DATA_DIR = path.join(process.cwd(), 'data');
-const COMMISSIONS_FILE = path.join(DATA_DIR, 'commissions_state.json');
+function getCommissionsFilePath() {
+  return path.join(getSafeDataDir(), 'commissions_state.json');
+}
 
 const DEFAULT_SETTINGS: CommissionSettings = {
   defaultCommissionRate: 20,
@@ -50,8 +52,9 @@ const DEFAULT_SETTINGS: CommissionSettings = {
 
 export function loadCommissionSettings(): CommissionSettings {
   try {
-    if (fs.existsSync(COMMISSIONS_FILE)) {
-      const raw = fs.readFileSync(COMMISSIONS_FILE, 'utf-8');
+    const file = getCommissionsFilePath();
+    if (fs.existsSync(file)) {
+      const raw = fs.readFileSync(file, 'utf-8');
       const parsed = JSON.parse(raw);
       return {
         ...DEFAULT_SETTINGS,
@@ -65,15 +68,49 @@ export function loadCommissionSettings(): CommissionSettings {
   return JSON.parse(JSON.stringify(DEFAULT_SETTINGS));
 }
 
-export function saveCommissionSettings(settings: CommissionSettings): void {
+export async function loadCommissionSettingsAsync(): Promise<CommissionSettings> {
+  const local = loadCommissionSettings();
   try {
-    if (!fs.existsSync(DATA_DIR)) {
-      fs.mkdirSync(DATA_DIR, { recursive: true });
+    const supabase = getAdminSupabase();
+    const { data, error } = await supabase
+      .from('system_logs')
+      .select('metadata')
+      .eq('source', 'COMMISSION_SETTINGS')
+      .order('timestamp', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (!error && data?.metadata && typeof data.metadata === 'object') {
+      const merged: CommissionSettings = {
+        defaultCommissionRate: data.metadata.defaultCommissionRate ?? local.defaultCommissionRate ?? 20,
+        userOverrides: { ...(local.userOverrides || {}), ...(data.metadata.userOverrides || {}) },
+      };
+      saveCommissionSettingsLocal(merged);
+      return merged;
     }
-    fs.writeFileSync(COMMISSIONS_FILE, JSON.stringify(settings, null, 2), 'utf-8');
+  } catch {}
+  return local;
+}
+
+function saveCommissionSettingsLocal(settings: CommissionSettings): void {
+  try {
+    fs.writeFileSync(getCommissionsFilePath(), JSON.stringify(settings, null, 2), 'utf-8');
   } catch (err: any) {
     console.warn('Failed saving commissions_state.json:', err.message);
   }
+}
+
+export async function saveCommissionSettings(settings: CommissionSettings): Promise<void> {
+  saveCommissionSettingsLocal(settings);
+  try {
+    const supabase = getAdminSupabase();
+    await supabase.from('system_logs').insert({
+      level: 'INFO',
+      source: 'COMMISSION_SETTINGS',
+      message: `Commission Settings Snapshot (Default: ${settings.defaultCommissionRate}%)`,
+      metadata: settings,
+    });
+  } catch {}
 }
 
 /**
@@ -92,7 +129,7 @@ export async function getAllUserCommissionReports(): Promise<{
   };
 }> {
   const tokens = await getAllAccessTokens();
-  const settings = loadCommissionSettings();
+  const settings = await loadCommissionSettingsAsync();
   const reports: UserCommissionRecord[] = [];
 
   let aggregateNetProfit = 0;
@@ -103,10 +140,10 @@ export async function getAllUserCommissionReports(): Promise<{
   for (const t of tokens) {
     const cleanId = cleanUserId(t.code);
     const override = settings.userOverrides[cleanId] || {};
-    const commissionRate = override.commissionRate ?? settings.defaultCommissionRate ?? 20;
+    const commissionRate = override.commissionRate ?? t.commission_rate ?? settings.defaultCommissionRate ?? 20;
 
-    // Load individual user's trades (from their isolated forward test state & live trade records)
-    const forwardState = loadForwardTestState(cleanId);
+    // Load individual user's trades (from Supabase-backed isolated forward test state)
+    const forwardState = await loadForwardTestStateAsync(cleanId);
     const closed = forwardState.closedTrades || [];
 
     let grossProfit = 0;
@@ -195,7 +232,7 @@ export async function getAllUserCommissionReports(): Promise<{
       totalCommissionDue: Number(aggregateCommissionDue.toFixed(2)),
       totalSettledCommission: Number(aggregateSettled.toFixed(2)),
       totalPendingCommission: Number(aggregatePending.toFixed(2)),
-      defaultRate: settings.defaultCommissionRate || 20,
+      defaultRate: settings.defaultCommissionRate ?? 20,
     },
   };
 }
@@ -213,7 +250,7 @@ export async function updateUserCommission(
   }
 ): Promise<{ success: boolean; message: string }> {
   const cleanId = cleanUserId(userId);
-  const settings = loadCommissionSettings();
+  const settings = await loadCommissionSettingsAsync();
 
   if (!settings.userOverrides[cleanId]) {
     settings.userOverrides[cleanId] = {};
@@ -221,13 +258,13 @@ export async function updateUserCommission(
 
   const existing = settings.userOverrides[cleanId];
 
-  if (typeof update.commissionRate === 'number' && update.commissionRate >= 0 && update.commissionRate <= 100) {
+  if (typeof update.commissionRate === 'number' && !isNaN(update.commissionRate) && update.commissionRate >= 0 && update.commissionRate <= 100) {
     existing.commissionRate = Number(update.commissionRate);
   }
 
   if (update.markSettled) {
-    if (typeof update.settledAmount === 'number') {
-      existing.settledCommission = update.settledAmount;
+    if (typeof update.settledAmount === 'number' && !isNaN(update.settledAmount) && update.settledAmount >= 0) {
+      existing.settledCommission = Number(update.settledAmount);
     }
     existing.lastSettledAt = new Date().toISOString();
   }
@@ -236,7 +273,7 @@ export async function updateUserCommission(
     existing.settlementNotes = update.settlementNotes.trim();
   }
 
-  saveCommissionSettings(settings);
+  await saveCommissionSettings(settings);
 
   // Also log in Supabase system_logs for audit
   try {
@@ -244,7 +281,7 @@ export async function updateUserCommission(
     await supabase.from('system_logs').insert({
       level: 'INFO',
       source: 'COMMISSION_SETTLEMENT',
-      message: `Updated Commission for Client: ${cleanId}. Rate: ${existing.commissionRate || settings.defaultCommissionRate}%, Settled: ₹${existing.settledCommission || 0}`,
+      message: `Updated Commission for Client: ${cleanId}. Rate: ${existing.commissionRate ?? settings.defaultCommissionRate ?? 20}%, Settled: ₹${existing.settledCommission ?? 0}`,
       metadata: { userId: cleanId, update, timestamp: new Date().toISOString() },
     });
   } catch {}
