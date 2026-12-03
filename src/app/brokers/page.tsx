@@ -12,9 +12,22 @@ import {
   Check,
   HelpCircle,
   Copy,
+  BookOpen,
+  ChevronDown,
+  ChevronUp,
+  Navigation,
+  Clock,
 } from 'lucide-react';
 import { useModal } from '@/context/ModalContext';
 import { RegulatoryDisclaimer } from '@/components/RegulatoryDisclaimer';
+
+interface BrokerSetupGuide {
+  portalUrl: string;
+  portalLabel: string;
+  navigationPath: string[];
+  validity: string;
+  steps: string[];
+}
 
 interface BrokerConfig {
   id: 'DHAN' | 'UPSTOX' | 'OPENALGO' | 'ZERODHA' | 'ANGELONE';
@@ -29,6 +42,7 @@ interface BrokerConfig {
   docsUrl: string;
   fields: { key: string; label: string; placeholder: string; isSecret?: boolean }[];
   note?: string;
+  setupGuide: BrokerSetupGuide;
 }
 
 export default function BrokersPage() {
@@ -41,6 +55,20 @@ export default function BrokersPage() {
   const [paperModeOrder, setPaperModeOrder] = useState<boolean>(true);
   const [showAllBrokers, setShowAllBrokers] = useState(false);
   const [allowedBrokers, setAllowedBrokers] = useState<string[] | null>(null);
+  const [openGuides, setOpenGuides] = useState<Record<string, boolean>>({ DHAN: true });
+
+  const toggleGuide = (brokerId: string) => {
+    setOpenGuides((prev) => ({ ...prev, [brokerId]: !prev[brokerId] }));
+  };
+
+  const jumpToBroker = (brokerId: string) => {
+    setShowAllBrokers(true);
+    setOpenGuides((prev) => ({ ...prev, [brokerId]: true }));
+    setTimeout(() => {
+      const el = document.getElementById(`broker-card-${brokerId}`);
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 60);
+  };
 
   const loadPermissions = () => {
     try {
@@ -214,6 +242,18 @@ export default function BrokersPage() {
         { key: 'accessToken', label: 'Dhan 24hr Access Token (JWT)', placeholder: 'eyJhbGciOi...', isSecret: true },
       ],
       note: 'Generate your 24-hour Access Token from Dhan Web > My Profile > DhanHQ Trading APIs.',
+      setupGuide: {
+        portalUrl: 'https://web.dhan.co',
+        portalLabel: 'Open Dhan Web Portal',
+        navigationPath: ['web.dhan.co', 'Profile Icon (Top Right)', 'My Profile', 'DhanHQ Trading APIs'],
+        validity: '24 Hours (Daily Refresh)',
+        steps: [
+          'Dhan Web (web.dhan.co) par apni Mobile/PIN aur TOTP se login karein.',
+          'Top-right Profile Icon par click karke My Profile > "DhanHQ Trading APIs" section kholein.',
+          'Apna 10-digit Client ID copy karke niche "Dhan Client ID" box mein paste karein.',
+          '"Generate Access Token" par click karein, token copy karein aur "Dhan 24hr Access Token" mein paste karke Connect dabayein.',
+        ],
+      },
     },
     {
       id: 'UPSTOX',
@@ -230,6 +270,18 @@ export default function BrokersPage() {
         { key: 'accessToken', label: 'Upstox Bearer Access Token', placeholder: 'eyJ0eXAiOi...', isSecret: true },
       ],
       note: 'Read-only by default (AI Quant India Phase 1 policy). Used for Upstox profile, candles, and NSE Option Chain feeds.',
+      setupGuide: {
+        portalUrl: 'https://account.upstox.com/developer/apps',
+        portalLabel: 'Open Upstox Developer Console',
+        navigationPath: ['account.upstox.com', 'Developer', 'Apps', '+ New App / Generate Token'],
+        validity: 'Daily till 3:30 AM IST',
+        steps: [
+          'Upstox Developer Console (account.upstox.com/developer/apps) kholkar login karein aur "+ New App" banayein.',
+          'App mein Redirect URL (jaise http://127.0.0.1) set karke apna API Key (client_id) aur API Secret note karein.',
+          'OAuth Login Dialog URL se OTP/PIN verify karke redirect ?code=... paayein aur /v2/login/authorization/token par Bearer Token generate karein.',
+          'Mila hua Bearer Access Token (eyJ0eXAiOi...) niche paste karke Connect & Verify dabayein.',
+        ],
+      },
     },
     {
       id: 'OPENALGO',
@@ -247,6 +299,18 @@ export default function BrokersPage() {
         { key: 'host', label: 'OpenAlgo Host URL (OPENALGO_HOST)', placeholder: 'http://127.0.0.1:5000' },
       ],
       note: 'Matches OpenAlgo env.sample: connects to http://127.0.0.1:5000 (or cloud tunnel) for MIS Paper & Live execution.',
+      setupGuide: {
+        portalUrl: 'https://docs.openalgo.in',
+        portalLabel: 'Open OpenAlgo Docs',
+        navigationPath: ['OpenAlgo Dashboard (Local / Cloud)', 'Broker Login (8 AM+)', 'Sidebar > API Key'],
+        validity: 'Static API Key (Daily Broker Auth)',
+        steps: [
+          'Apna OpenAlgo server (local http://127.0.0.1:5000 ya hosted HTTPS domain URL) open karein.',
+          'Har trading subah (8:00 AM IST ke baad) OpenAlgo UI ke andar apna linked broker login verify karein.',
+          'OpenAlgo Dashboard ke sidebar mein "API Key" tab open karke apni 64-character apikey copy karein.',
+          'Niche "OpenAlgo API Key" aur "OpenAlgo Host URL" fill karke Connect & Verify Account click karein.',
+        ],
+      },
     },
     {
       id: 'ZERODHA',
@@ -264,6 +328,18 @@ export default function BrokersPage() {
         { key: 'accessToken', label: 'Kite Daily Access Token', placeholder: 'daily-request-token-session', isSecret: true },
       ],
       note: 'Paper-first safety locked by default unless LIVE_TRADING_ENABLED=true and SEBI/exchange approvals are active.',
+      setupGuide: {
+        portalUrl: 'https://developers.kite.trade',
+        portalLabel: 'Open Kite Developer Console',
+        navigationPath: ['developers.kite.trade', 'My Apps', 'Create New App', 'Daily /session/token'],
+        validity: 'Daily ~6:00 AM IST Reset',
+        steps: [
+          'Kite Developer Console (developers.kite.trade) par login karein aur "Create New App" se API Key & API Secret banayein.',
+          'Redirect URL set karne ke baad https://kite.trade/connect/login?v=3&api_key=YOUR_KEY kholkar Kite ID + TOTP login karein.',
+          'Redirect URL se ?request_token=... copy karein aur /session/token endpoint (SHA-256 checksum) se daily access_token generate karein.',
+          'Permanent "Kite Connect API Key" aur aaj ka "Kite Daily Access Token" niche paste karke Connect dabayein.',
+        ],
+      },
     },
     {
       id: 'ANGELONE',
@@ -281,6 +357,18 @@ export default function BrokersPage() {
         { key: 'jwtToken', label: 'SmartAPI JWT Bearer Token', placeholder: 'eyJhbGci...', isSecret: true },
       ],
       note: 'Requires SmartAPI session JWT token generated via TOTP auth.',
+      setupGuide: {
+        portalUrl: 'https://smartapi.angelbroking.com',
+        portalLabel: 'Open SmartAPI Portal',
+        navigationPath: ['smartapi.angelbroking.com', 'Create an App', 'Enable TOTP', 'generateSession JWT'],
+        validity: 'Daily Session JWT (via TOTP)',
+        steps: [
+          'Angel One SmartAPI portal (smartapi.angelbroking.com) par signup/login karke "Create an App" click karein.',
+          'App banne par mila hua API Key (X-PrivateKey) copy karke niche "SmartAPI X-PrivateKey" box mein daalein.',
+          'Angel One app/portal Security settings mein TOTP enable karein (API login ke liye mandatory hai).',
+          'SmartAPI generateSession (Client Code + MPIN + TOTP) se mila JWT Bearer Token copy karke niche paste karein.',
+        ],
+      },
     },
   ];
 
@@ -501,6 +589,66 @@ export default function BrokersPage() {
         </div>
       </div>
 
+      {/* Quick Broker API Navigation Strip */}
+      <div className="p-4 rounded-xl bg-[#07090f] border border-[#1b2232] space-y-3 shadow-xl">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Navigation className="w-4 h-4 text-[#ffb020]" />
+            <span className="text-xs font-mono font-black text-white uppercase tracking-wide">
+              API Setup Navigation — Kahaan &amp; Kaise Milegi Key?
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                const anyOpen = accessibleBrokers.some((b) => openGuides[b.id]);
+                const next: Record<string, boolean> = {};
+                accessibleBrokers.forEach((b) => {
+                  next[b.id] = !anyOpen;
+                });
+                setOpenGuides(next);
+                if (!anyOpen) setShowAllBrokers(true);
+              }}
+              className="px-2.5 py-1 rounded bg-[#0c1018] hover:bg-[#141c2c] border border-[#222c42] text-[10px] font-mono font-bold text-[#60a5fa] transition-colors"
+            >
+              {accessibleBrokers.some((b) => openGuides[b.id]) ? 'COLLAPSE ALL GUIDES' : 'EXPAND ALL GUIDES'}
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2">
+          {accessibleBrokers.map((b) => {
+            const isConn = !!testStatus[b.id]?.success;
+            const guideActive = !!openGuides[b.id];
+            return (
+              <button
+                key={b.id}
+                type="button"
+                onClick={() => jumpToBroker(b.id)}
+                className={`p-2.5 rounded-lg border text-left transition-all flex flex-col gap-1 ${
+                  isConn
+                    ? 'bg-[#00e676]/10 border-[#00e676]/50 text-white'
+                    : guideActive
+                      ? 'bg-[#2962ff]/15 border-[#2962ff] text-white'
+                      : 'bg-[#030508] border-[#1b2232] hover:border-[#2a3650] text-zinc-300'
+                }`}
+              >
+                <div className="flex items-center justify-between text-[10px] font-mono">
+                  <span className="font-black">{b.id}</span>
+                  <span
+                    className={`w-2 h-2 rounded-full ${
+                      isConn ? 'bg-[#00e676] shadow-[0_0_6px_#00e676]' : 'bg-[#ffb020]'
+                    }`}
+                  />
+                </div>
+                <span className="text-[10px] text-zinc-400 truncate">{b.setupGuide.validity}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
       {/* Server IP Whitelisting Box */}
       {showDhanSetup && (
         <div className="p-5 rounded-xl bg-[#07090f] border border-[#2962ff]/40 shadow-xl space-y-3">
@@ -561,7 +709,7 @@ export default function BrokersPage() {
 
           if (isConnected) {
             return (
-              <div key={broker.id} className="p-6 rounded-xl bg-[#07090f] border-2 border-[#00e676]/70 shadow-[0_0_28px_-8px_rgba(0,230,118,0.3)] space-y-6">
+              <div id={`broker-card-${broker.id}`} key={broker.id} className="p-6 rounded-xl bg-[#07090f] border-2 border-[#00e676]/70 shadow-[0_0_28px_-8px_rgba(0,230,118,0.3)] space-y-6 scroll-mt-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[#1b2232]">
                   <div className="flex items-center gap-3">
                     <div className="w-12 h-12 rounded-xl bg-[#00e676]/15 border border-[#00e676]/40 flex items-center justify-center text-[#00e676] shrink-0">
@@ -663,8 +811,10 @@ export default function BrokersPage() {
             );
           }
 
+          const guideExpanded = !!openGuides[broker.id];
+
           return (
-            <div key={broker.id} className="p-6 rounded-xl bg-[#07090f] border border-[#1b2232] hover:border-[#2a3650] space-y-4 shadow-xl transition-colors">
+            <div id={`broker-card-${broker.id}`} key={broker.id} className="p-6 rounded-xl bg-[#07090f] border border-[#1b2232] hover:border-[#2a3650] space-y-4 shadow-xl transition-colors scroll-mt-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
@@ -679,15 +829,90 @@ export default function BrokersPage() {
                   <p className="text-xs text-zinc-400 mt-1">{broker.title}</p>
                 </div>
 
-                <a
-                  href={broker.docsUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1 text-xs font-mono font-bold text-[#60a5fa] hover:underline"
-                >
-                  API Docs <ExternalLink className="w-3 h-3" />
-                </a>
+                <div className="flex items-center gap-2 flex-wrap shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => toggleGuide(broker.id)}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-mono font-bold border transition-all ${
+                      guideExpanded
+                        ? 'bg-[#ffb020]/15 text-[#ffb020] border-[#ffb020]/50'
+                        : 'bg-[#0c1018] text-zinc-300 border-[#222c42] hover:text-white'
+                    }`}
+                  >
+                    <BookOpen className="w-3.5 h-3.5" />
+                    <span>API Kaise Le?</span>
+                    {guideExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                  </button>
+
+                  <a
+                    href={broker.setupGuide.portalUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#2962ff]/15 hover:bg-[#2962ff]/25 border border-[#2962ff]/50 text-xs font-mono font-bold text-[#60a5fa] transition-colors"
+                  >
+                    Open Portal <ExternalLink className="w-3 h-3" />
+                  </a>
+
+                  <a
+                    href={broker.docsUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-xs font-mono font-bold text-zinc-400 hover:text-white px-2 py-1"
+                  >
+                    Docs <ExternalLink className="w-3 h-3" />
+                  </a>
+                </div>
               </div>
+
+              {/* Step-by-step API Acquisition Navigation Guide */}
+              {guideExpanded && (
+                <div className="p-4 rounded-xl bg-[#030508] border border-[#ffb020]/35 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[#161c2a]">
+                    <div className="flex items-center gap-1.5 flex-wrap text-[11px] font-mono">
+                      <span className="text-[#ffb020] font-black uppercase mr-1">Portal Navigation:</span>
+                      {broker.setupGuide.navigationPath.map((crumb, idx) => (
+                        <span key={crumb} className="inline-flex items-center gap-1.5">
+                          <span className="px-2 py-0.5 rounded bg-[#0c1018] border border-[#222c42] text-zinc-200 font-bold">
+                            {crumb}
+                          </span>
+                          {idx < broker.setupGuide.navigationPath.length - 1 && (
+                            <span className="text-[#60a5fa] font-black">&rarr;</span>
+                          )}
+                        </span>
+                      ))}
+                    </div>
+
+                    <span className="inline-flex items-center gap-1 text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-[#00e676]/10 text-[#00e676] border border-[#00e676]/30">
+                      <Clock className="w-3 h-3" /> {broker.setupGuide.validity}
+                    </span>
+                  </div>
+
+                  <ol className="space-y-1.5 text-xs text-zinc-300">
+                    {broker.setupGuide.steps.map((step, i) => (
+                      <li key={i} className="flex items-start gap-2.5 leading-relaxed">
+                        <span className="w-5 h-5 rounded bg-[#2962ff]/20 border border-[#2962ff]/50 text-[#60a5fa] font-mono font-black text-[10px] flex items-center justify-center shrink-0 mt-0.5">
+                          {i + 1}
+                        </span>
+                        <span>{step}</span>
+                      </li>
+                    ))}
+                  </ol>
+
+                  <div className="pt-1 flex items-center justify-between flex-wrap gap-2">
+                    <span className="text-[10px] font-mono text-zinc-500">
+                      Portal par generate karke keys seedha niche fields mein paste karein.
+                    </span>
+                    <a
+                      href={broker.setupGuide.portalUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#ffb020] hover:bg-amber-400 text-black text-[11px] font-mono font-black transition-all"
+                    >
+                      {broker.setupGuide.portalLabel} <ExternalLink className="w-3 h-3" />
+                    </a>
+                  </div>
+                </div>
+              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
                 {broker.fields.map((field) => (
