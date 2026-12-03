@@ -6,7 +6,6 @@ import { loadUserBrokerCredsAsync } from '@/lib/brokers/store';
 import { getRiskConfiguration } from '@/lib/risk/engine';
 import { getAdminSupabase } from '@/lib/supabase';
 
-// In-memory idempotency guard against duplicate simultaneous order clicks
 const processedIdempotencyKeys = new Map<string, { timestamp: number; response: any }>();
 
 export async function POST(request: NextRequest) {
@@ -36,7 +35,8 @@ export async function POST(request: NextRequest) {
       quantity,
       strategyName,
       brokerType = 'OPENALGO',
-      executionMode = 'PAPER', // 'PAPER' | 'MANUAL_APPROVAL' | 'SEMI_AUTO'
+      executionMode = 'PAPER', // 'PAPER' | 'MANUAL_APPROVAL' | 'SEMI_AUTO' | 'AUTO_EXECUTION'
+      workspaceMode = 'PERSONAL_PROP', // 'PERSONAL_PROP' | 'SAAS_TENANT'
       paperTrade = true,
       vetoedByRiskGuardian = false,
       auditId = '',
@@ -69,12 +69,18 @@ export async function POST(request: NextRequest) {
     const wantLive = !Boolean(paperTrade) && executionMode !== 'PAPER';
     if (wantLive && !isPlanTierAtLeast(auth, 'PREMIUM')) {
       return NextResponse.json(
-        { success: false, error: 'Broker Live/Semi-Auto Routing requires PREMIUM or INSTITUTIONAL subscription tier.' },
+        { success: false, error: 'Automated Live Broker Routing requires PREMIUM or INSTITUTIONAL subscription tier.' },
         { status: 403 }
       );
     }
 
-    const isPaper = !wantLive || process.env.LIVE_TRADING_ENABLED !== 'true';
+    const envLiveArmed = process.env.LIVE_TRADING_ENABLED === 'true';
+    const isPaper = !wantLive || !envLiveArmed;
+    const preFlightNotice =
+      wantLive && !envLiveArmed
+        ? 'LIVE_TRADING_ENABLED=false safety interlock active: routed safely in PAPER mode until compliance & broker activation.'
+        : null;
+
     const side: 'BUY' | 'SELL' =
       action === 'SELL' || action === 'BEAR_CALL_SPREAD' || action === 'EXIT_POSITION' ? 'SELL' : 'BUY';
     const qty = Math.max(1, Math.round(Number(quantity || 1)));
@@ -84,6 +90,9 @@ export async function POST(request: NextRequest) {
 
     const userCreds = await loadUserBrokerCredsAsync(auth.userId);
     const adapter = getBrokerAdapter(chosenBroker, userCreds[chosenBroker]);
+
+    const cleanWs = workspaceMode === 'SAAS_TENANT' ? 'SAAS_TENANT' : 'PERSONAL_PROP';
+    const algoTag = `AQI_${auth.userId.slice(0, 8)}_${(auditId || Date.now().toString(36)).slice(0, 10)}`;
 
     const orderResult = await adapter.placeOrder({
       symbol: String(symbol || 'NIFTY'),
@@ -115,20 +124,23 @@ export async function POST(request: NextRequest) {
       target_price: Number(targetPrice || 0),
       status: 'OPEN',
       is_paper: isPaper,
-      notes: `[UID:${auth.userId}] [AUDIT:${auditId}] [MODE:${executionMode}] [${isPaper ? 'PAPER' : 'LIVE'}] ${orderResult.message || ''}`,
+      notes: `[UID:${auth.userId}] [WORKSPACE:${cleanWs}] [ALGO:${algoTag}] [MODE:${executionMode}] [${isPaper ? 'PAPER' : 'LIVE'}] ${orderResult.message || ''}`,
     });
 
     await supabase.from('system_logs').insert({
       level: 'INFO',
       source: 'INDIA_EXECUTION',
-      message: `[UID:${auth.userId}] ${isPaper ? 'PAPER' : 'LIVE'} (${executionMode}) ${side} ${qty} ${symbol} via ${chosenBroker} @ ₹${orderResult.price}`,
-      metadata: { orderId: orderResult.orderId, auditId, strategyName, idempotencyKey },
+      message: `[UID:${auth.userId}] [${cleanWs}] ${isPaper ? 'PAPER' : 'LIVE'} (${executionMode}) ${side} ${qty} ${symbol} via ${chosenBroker} [${algoTag}] @ ₹${orderResult.price}`,
+      metadata: { orderId: orderResult.orderId, auditId, algoTag, workspaceMode: cleanWs, strategyName, idempotencyKey },
     });
 
     const payload = {
       success: true,
       isPaper,
       executionMode,
+      workspaceMode: cleanWs,
+      algoTag,
+      preFlightNotice,
       broker: chosenBroker,
       order: orderResult,
     };

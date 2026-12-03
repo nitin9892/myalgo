@@ -15,11 +15,13 @@ import {
 import { CouncilDecision } from '@/lib/india/types';
 
 export type IndiaBrokerOption = 'OPENALGO' | 'UPSTOX' | 'ZERODHA' | 'ANGELONE' | 'DHAN';
-export type ExecutionModeOption = 'PAPER' | 'MANUAL_APPROVAL' | 'SEMI_AUTO';
+export type ExecutionModeOption = 'PAPER' | 'MANUAL_APPROVAL' | 'SEMI_AUTO' | 'AUTO_EXECUTION';
+export type WorkspaceModeOption = 'PERSONAL_PROP' | 'SAAS_TENANT';
 
 interface AgentCouncilPanelProps {
   decision: CouncilDecision;
   planTier: string;
+  workspaceMode: WorkspaceModeOption;
   executing: boolean;
   execFeedback: { ok: boolean; msg: string } | null;
   brokerChoice: IndiaBrokerOption;
@@ -32,6 +34,7 @@ interface AgentCouncilPanelProps {
 export function AgentCouncilPanel({
   decision,
   planTier,
+  workspaceMode,
   executing,
   execFeedback,
   brokerChoice,
@@ -149,7 +152,8 @@ export function AgentCouncilPanel({
             >
               <option value="PAPER">Paper Sandbox (Default)</option>
               <option value="MANUAL_APPROVAL">Manual Approval Mode</option>
-              <option value="SEMI_AUTO">Semi-Auto (Requires PREMIUM)</option>
+              <option value="SEMI_AUTO">Semi-Auto (PREMIUM+)</option>
+              <option value="AUTO_EXECUTION">Fully Automated Mode (PREMIUM+)</option>
             </select>
             <button
               type="button"
@@ -163,12 +167,15 @@ export function AgentCouncilPanel({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[11px] font-mono">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-[11px] font-mono">
           <div className="px-3.5 py-2 rounded-lg bg-slate-950 border border-slate-800 text-slate-300">
-            <strong className="text-cyan-300">Entry Trigger Condition:</strong> {decision.entryCondition}
+            <strong className="text-cyan-300">Entry Trigger:</strong> {decision.entryCondition}
           </div>
           <div className="px-3.5 py-2 rounded-lg bg-purple-500/10 border border-purple-500/30 text-purple-200">
-            <strong>Options Desk Guidance:</strong> {decision.optionsPlay}
+            <strong>F&O Desk Guidance:</strong> {decision.optionsPlay}
+          </div>
+          <div className="px-3.5 py-2 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-200">
+            <strong>{workspaceMode} • ₹1–5L Allocation:</strong> {decision.capitalAllocationNote}
           </div>
         </div>
 

@@ -1,6 +1,8 @@
 export type AgentStance = 'bullish' | 'bearish' | 'neutral' | 'insufficient_data';
 
 export type SubscriptionPlanTier = 'BASIC' | 'PRO' | 'PREMIUM' | 'INSTITUTIONAL';
+export type WorkspaceMode = 'PERSONAL_PROP' | 'SAAS_TENANT';
+export type IndiaExecutionMode = 'PAPER' | 'MANUAL_APPROVAL' | 'SEMI_AUTO' | 'AUTO_EXECUTION';
 
 export interface IndiaMarketQuote {
   symbol: string;
@@ -282,6 +284,9 @@ export interface CouncilDecision {
   riskRewardRatio: string;
   suggestedQty: number;
   riskAmountInr: number;
+  capitalAllocationNote: string;
+  foMarginFeasible: boolean;
+  autoExecutionReady: boolean;
   weightedConsensusScore: number;
   confidence: number;
   vetoedByRiskGuardian: boolean;

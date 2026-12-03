@@ -1,61 +1,91 @@
-# AI Quant India — Institutional Architecture & Delivery Dossier
+# AI Quant India — Finalized Institutional Architecture & Development Roadmap
 
-## 1. System Architecture & Bounded Contexts
-Built natively on Next.js 14 App Router + TypeScript + Supabase/PostgreSQL (`C:\Users\nitin\Myalgo`) following strict modular boundaries:
+## 1. Locked Strategic Requirements
+| Dimension | Locked Decision | Engineering & Quant Implications |
+| :--- | :--- | :--- |
+| **Market Coverage** | **Both: NSE Equity + F&O** | Supports NSE Cash Equity MIS, Index/Stock Futures, and Defined-Risk Index Option Spreads (`NIFTY`, `BANKNIFTY`, `FINNIFTY`, `MIDCPNIFTY`, `SENSEX`, Liquid Bluechips). |
+| **Business Model** | **Both: Personal Prop Trading + Commercial SaaS** | Strict workspace separation (`PERSONAL_PROP` vs `SAAS_TENANT`), isolated per-tenant API vault, Supabase `[UID:...]` trade scoping, and 4 commercial plans (`BASIC`, `PRO`, `PREMIUM`, `INSTITUTIONAL`). |
+| **Initial Capital** | **₹1,00,000 – ₹5,00,000 (₹1–5 Lakh)** | Capital-aware feasibility gate inside Risk Guardian & CIO: prioritizes **NSE Cash MIS** & **Hedged Option Spreads** (Bull Put / Bear Call / Iron Condor requiring ~₹25k–₹55k margin/lot) over naked unhedged futures at ₹1–2.5L, capping max risk/trade at `0.5%–1.0%` (`₹500–₹5,000`) and max daily drawdown at `-1.5%`. |
+| **Execution Mode** | **Fully Automated Execution** | Asynchronous state-machine (`PAPER` -> `MANUAL_APPROVAL` -> `SEMI_AUTO` -> `AUTO_EXECUTION`), idempotency deduplication, automated `15:15 IST` square-off, Exchange Algo Tagging (`algoTag`), and fail-closed `LIVE_TRADING_ENABLED` safety interlock. |
+
+---
+
+## 2. Capital Allocation & Strategy Blueprint (₹1–5 Lakh Realities)
+Because naked NSE index futures and naked option selling carry heavy SPAN + Exposure margin (`~₹1.4L–₹2.2L` per lot) and uncapped gap risk, the engine enforces automatic tier sizing:
+1. **Tier A (`₹1.0L – ₹2.5L`):**
+   - **Equity MIS (`50%` allocation):** `NSE_EMA_MOMENTUM`, `NSE_ORB_VWAP_ALPHA`, `NSE_FVG_INSTITUTIONAL` across liquid stocks (`RELIANCE`, `HDFCBANK`, `ICICIBANK`, `INFY`, `TCS`, `SBIN`).
+   - **F&O Hedged Spreads (`50%` allocation):** Credit/Debit Spreads (`BULL_PUT_SPREAD`, `BEAR_CALL_SPREAD`) capped at 1–2 hedged lots; naked futures flagged by Risk Guardian if risk distance exceeds cap.
+2. **Tier B (`₹2.5L – ₹5.0L`):**
+   - Diversified multi-strategy sleeve combining Equity Intraday + Defined-Risk Index Iron Condors / Directional Spreads + selective hedged Futures with strict portfolio heat cap (`<= 2.5%` simultaneous open risk).
+
+---
+
+## 3. Target System Topology (Dual Workspace + Full-Auto Pipeline)
 
 ```
-Market & Macro Ingestion (Yahoo NSE/BSE, Upstox v2, Dhan v2, NSE Option Chain, ET/Mint/MC/RBI RSS)
-   │
-   ▼
-Data Normalization & Validation (Timestamp sorting, zero-price/duplicate checks, freshness >36h decay)
-   │
-   ├──► Quantitative Research Engine (EMA 9/20/50/200, RSI, MACD, ATR Supertrend, BB, Fib, Pivots, POC, Black-Scholes Greeks)
-   │      └── Honest Backtester (Next-Bar Open, Stop-Wins-Ties, STT/Brokerage/GST/SEBI/Stamp, Walk-Forward 70/30 OOS, 250x Monte Carlo)
-   │
-   ▼
-10-Agent AI Research Council (`src/lib/india/agentsCouncil.ts`)
-   ├── Agents #1–#7: Parallel Specialist Assessments + Inter-Agent Challenge / Data-Flag Bus
-   ├── Agent #8: Risk Management Agent (Independent Deterministic Veto)
-   ├── Agent #9: Backtesting & Performance Auditor (Overfit & Cost Audit)
-   └── Agent #10: CIO / Research Synthesizer (Weighted Evidence Score + Final Action + T1/T2 + Holding Period)
-   │
-   ▼
-Idempotent Execution Router (`src/app/api/india/execute/route.ts`)
-   ├── Default: PAPER Sandbox (`LIVE_TRADING_ENABLED=false`)
-   └── Broker Adapters: Zerodha Kite v3, Upstox v2/v3, Angel One SmartAPI, DhanHQ v2, OpenAlgo Bridge
+┌─────────────────────────────────────────────────────────────────────────────┐
+│ 1. AUTHORISED INGESTION & DATA INTEGRITY LAYER                              │
+│    • Prices/OHLCV: Upstox v2 / OpenAlgo / DhanHQ / Yahoo NSE+BSE (1m..1wk)  │
+│    • Option Chain: Upstox / DhanHQ / NSE Live (Zero Synthetic Fabrication)  │
+│    • News & Macro: ET / LiveMint / Moneycontrol / RBI RSS (>36h Stale Guard)│
+└──────────────────────────────────┬──────────────────────────────────────────┘
+                                   ▼
+┌─────────────────────────────────────────────────────────────────────────────┐
+│ 2. DETERMINISTIC QUANT & STATUTORY VALIDATION ENGINE                        │
+│    • Indicators: EMA(9/20/50/200), RSI, MACD, ATR Supertrend, BB, Fib, POC │
+│    • Tax Engine: Brokerage, STT, NSE Txn, GST 18%, SEBI Fees, Stamp Duty    │
+│    • Validation: 70/30 Walk-Forward OOS + 250x Monte Carlo + Overfit Reject │
+└──────────────────────────────────┬──────────────────────────────────────────┘
+                                   ▼
+┌─────────────────────────────────────────────────────────────────────────────┐
+│ 3. 10-AGENT COLLABORATIVE COUNCIL (src/lib/india/agentsCouncil.ts)          │
+│    • Specialists #1–#7 ──► Inter-Agent Challenge / Data-Flag Message Bus    │
+│    • Gatekeepers #8 Risk Guardian (Independent VETO) & #9 Perf Auditor      │
+│    • Lead #10 CIO Synthesizer ──► Reliability-Weighted Consensus Verdict     │
+└──────────────────────────────────┬──────────────────────────────────────────┘
+                                   ▼
+┌─────────────────────────────────────────────────────────────────────────────┐
+│ 4. FULLY AUTOMATED EXECUTION ENGINE (src/app/api/india/auto-cycle & execute)│
+│    • Dual Isolation: workspaceMode = 'PERSONAL_PROP' | 'SAAS_TENANT'        │
+│    • State Machine: SIGNAL -> RISK_PASS -> IDEMPOTENT_ROUTE -> RECONCILE    │
+│    • Safety Lock: LIVE_TRADING_ENABLED=false until Static IP + SEBI Audit   │
+│    • Auto Square-Off: Mandatory intraday flatten at 15:15 IST               │
+│    • Adapters: Zerodha Kite v3, Upstox v2, DhanHQ v2, Angel One, OpenAlgo   │
+└─────────────────────────────────────────────────────────────────────────────┘
 ```
 
-## 2. Complete 10-Agent Collaborative Team
-1. **Market Structure Analyst (#1):** Classifies regime (`TRENDING_BULL`, `TRENDING_BEAR`, `RANGEBOUND`, `HIGH_VOLATILITY_EVENT`) using NIFTY, BANKNIFTY, SENSEX, MIDCPNIFTY, ADX, Supertrend, India VIX, Pivots, and Volume Profile POC.
-2. **Technical Analysis Specialist (#2):** Evaluates EMA stack, VWAP, MACD histogram, RSI, Bollinger %B, and Fibonacci swing retracements (`0.382 / 0.50 / 0.618`) in regime context.
-3. **News & Global Intelligence (#3):** Monitors live RSS streams (`Economic Times`, `LiveMint`, `Moneycontrol`, `RBI Press Releases`, `Google News India`), filters stale headlines (`>36h`), tags source reliability (`OFFICIAL_HIGH` / `TIER1_MEDIA`), and computes relevance-weighted catalyst scores.
-4. **Options Chain Specialist (#4):** Queries Upstox `/v2/option/chain` -> DhanHQ `/v2/optionchain` -> NSE Option Chain API, computes Black-Scholes Greeks (`Delta`, `Gamma`, `Theta`, `Vega`), Max Pain, Call/Put OI Walls, PCR, IV Percentile, and Long/Short Buildup. **Zero Fabrication Policy:** explicitly marks data unavailable rather than inventing fake strikes.
-5. **Volume & Order Flow Analyst (#5):** Monitors 20-bar Relative Volume (RVOL), candle close range position, VWAP skew, and posts challenges against low-volume false breakouts.
-6. **Quantitative Research & Strategy (#6):** Compares 4 NSE engines (`NSE_EMA_MOMENTUM`, `NSE_ORB_VWAP_ALPHA`, `NSE_FVG_INSTITUTIONAL`, `NSE_OPT_REGIME_SPREAD`) using Walk-Forward Out-of-Sample stability, Sortino Ratio, Recovery Factor, and 250-run Monte Carlo simulations.
-7. **Market Sentiment & Behavioural Analyst (#7):** Computes NSE bluechip Advance/Decline breadth %, India VIX fear/complacency extremes, and flags contrarian divergence.
-8. **Risk Management Agent (#8 — Deterministic Veto):** Independent hard gate checking minimum candle history, ATR/price sanity, India VIX extreme cutoff (`>= 26`), and per-trade capital risk cap (`<= 2.5%`). Cannot be overridden by CIO or LLM narrative.
-9. **Backtesting & Performance Auditor (#9):** Validates statutory charges (Brokerage, STT, Exchange Txn, GST, SEBI, Stamp Duty) and flags overfit or negative-expectancy candidates.
-10. **Chief Investment Officer (#10):** Synthesizes reliability-weighted evidence across Agents #1–#9, publishes Inter-Agent Challenge logs, Final Action (`BUY`, `SELL`, `WAIT`, `NO_TRADE`, `OPTIONS_IRON_CONDOR`, `BULL_PUT_SPREAD`, `BEAR_CALL_SPREAD`), Entry Trigger, SL, Target 1, Target 2, Position Size, and Rationales.
+---
 
-## 3. API Architecture
-- `POST /api/india/council`: Access-code authenticated 10-agent live orchestration + Supabase `INDIA_COUNCIL` audit record.
-- `POST /api/india/backtest`: Subscription-gated (`PRO+`) honest NSE backtester supporting `1m`–`1wk` timeframes, Walk-Forward OOS, and Monte Carlo.
-- `POST /api/india/execute`: Idempotent broker order router supporting `PAPER`, `MANUAL_APPROVAL`, and `SEMI_AUTO` (`PREMIUM+`) with kill-switch and Risk Guardian enforcement.
-- `GET/POST /api/brokers/test` & `/api/brokers/sync`: Encrypted/masked multi-tenant vault supporting Zerodha, Upstox, DhanHQ, Angel One, OpenAlgo, Delta, MetaTrader 5.
+## 4. Database Architecture (`supabase/india_quant_schema.sql`)
+- `access_tokens`: License token registry with `plan_tier` (`BASIC` | `PRO` | `PREMIUM` | `INSTITUTIONAL`), `allowed_brokers`, `allowed_strategies`, `allowed_timeframes`, `commission_rate`.
+- `nse_market_candles`: Validated deduplicated NSE/BSE OHLCV time-series (`symbol`, `exchange`, `timeframe`, `candle_time`).
+- `nse_option_chain_snapshots`: Captured Option Chain snapshots, PCR, Max Pain, OI Walls, IV%ile, and `oi_activity_regime`.
+- `india_market_news`: Timestamped financial/RBI/SEBI headlines with reliability, age, and ticker tags.
+- `ai_council_decisions`: Immutable 10-Agent Council audit logs + inter-agent challenge payloads.
+- `execution_idempotency`: Duplicate-order lock keyed by `(user_id, idempotency_key)` storing Exchange `algoTag` and broker order IDs.
 
-## 4. Indian Regulatory Compliance & Commercialization Roadmap
-- **Tiers:** `BASIC` -> `PRO` -> `PREMIUM` -> `INSTITUTIONAL` managed in `/admin` (`plan_tier`) and enforced server-side (`isPlanTierAtLeast`).
-- **Compliance Gates Before Public Launch:**
-  1. Complete SEBI Retail Algorithmic Trading review (Static IP whitelisting, unique Exchange Algo ID tagging, white-box/black-box broker registration).
-  2. Obtain specialized Indian securities counsel sign-off distinguishing SaaS technical tooling from SEBI Research Analyst / Investment Adviser activities.
-  3. Enable payment gateway settlement webhooks + 2FA TOTP verification before switching `LIVE_TRADING_ENABLED=true`.
+---
 
-## 5. Local Windows Deployment
-```powershell
-cd C:\Users\nitin\Myalgo
-Copy-Item .env.example .env.local
-npm install
-npm run build
-npm run start
-```
-Open `http://localhost:3000/quant-india` for the **AI Quant India 10-Agent War Room**, `/brokers` for Upstox/Zerodha/Dhan/Angel/OpenAlgo keys, `/admin` for SaaS Plan & Access Code issuing, and `/rbac-demo` for the 4-Tier Governance prototype.
+## 5. Regulatory & Commercial SaaS Guardrails (India / SEBI)
+1. **Strict Separation of Business Tracks:**
+   - **Personal Prop Track (`PERSONAL_PROP`):** Your own capital (`₹1–5L`) running via your private API keys and `CRON_SECRET` automated loop.
+   - **Commercial SaaS Track (`SAAS_TENANT`):** Customer workspaces remain completely tenant-isolated; broker secrets never cross tenants or touch client browsers/LLMs.
+2. **Pre-Live Compliance Gates Before Flipping `LIVE_TRADING_ENABLED=true`:**
+   - Exchange unique Algo ID tagging (`algoTag`) & Broker Empanelment / White-box registration.
+   - Dedicated Static IP egress for order routing endpoints (`/api/india/execute`, `/api/india/auto-cycle`).
+   - Independent Indian securities counsel sign-off distinguishing software/automation tools from SEBI IA / RA advisory services.
+
+---
+
+## 6. Finalised 8-Phase Development & Launch Roadmap
+
+| Phase | Milestone | Status in `Myalgo` | Next Action / Exit Criteria |
+| :--- | :--- | :--- | :--- |
+| **Phase 1** | Core Architecture, Multi-Tenant Auth & DB Schema | **Completed** (`requestAuth`, `india_quant_schema.sql`) | Apply `india_quant_schema.sql` in Supabase Dashboard |
+| **Phase 2** | Real NSE/BSE Data, Live RSS News & Option Chain | **Completed** (`nseData.ts`, `newsFeed.ts`, `greeks.ts`) | Connect Upstox / Dhan token in `/brokers` for live OI |
+| **Phase 3** | 10-Agent Collaborative Council & Risk Veto | **Completed** (`agentsCouncil.ts`, Inter-Agent Debate Bus) | Optionally set `GEMINI_API_KEY` for CIO LLM summaries |
+| **Phase 4** | Equity + F&O Strategies, Statutory Tax & Walk-Forward/MC | **Completed** (`strategies.ts`, ₹1–5L Feasibility Guard) | Calibrate `NSE_EMA_MOMENTUM` & `ORB` params over 30–55d |
+| **Phase 5** | Institutional War Room, Options & Compliance UI | **Completed** (`/quant-india`, `/brokers`, `/admin`, `/rbac-demo`) | Review all 5 tabs & RBAC tiers end-to-end |
+| **Phase 6** | Paper Burn-In & Automated Cycle Testing (`₹1–5L`) | **Ready Now** (`auto-cycle` + `PAPER` execution loop) | Run 2–4 weeks of live market paper cycles (`15:15` exit test) |
+| **Phase 7** | Compliance Sign-Off & Broker Algo Registration | **Pre-Live Gate** (`LIVE_TRADING_ENABLED=false`) | Provision Static IP, complete Zerodha/Upstox/Dhan algo tags |
+| **Phase 8** | Commercial SaaS Launch & Billing Webhooks | **Architecture Ready** (`plan_tier` + Commission Ledger) | Wire Razorpay/Cashfree subscription webhooks & launch BASIC/PRO first |

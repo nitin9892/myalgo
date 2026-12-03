@@ -578,6 +578,23 @@ export async function runTenAgentCouncil(input: RunCouncilInput): Promise<{
       Math.floor((capital * DEFAULT_NSE_PARAMS.maxLeverage) / Math.max(1, entryPrice))
     )
   );
+  // ₹1–5 Lakh Capital & F&O Margin Feasibility Engine
+  const isFnoIndex =
+    symbol.includes('NIFTY') || symbol.includes('SENSEX') || symbol.includes('BANKNIFTY');
+  const approxLotMargin = symbol.includes('BANK') ? 165_000 : 145_000;
+  const foMarginFeasible = !isFnoIndex || capital >= 250_000 || optionChain.available;
+  const capitalAllocationNote =
+    capital <= 250_000
+      ? isFnoIndex
+        ? `₹${(capital / 100_000).toFixed(1)}L Account: Prefer Hedged Option Spreads (~₹30k–₹50k/lot) or Equity Cash MIS over naked futures (~₹${(approxLotMargin / 100_000).toFixed(1)}L margin).`
+        : `₹${(capital / 100_000).toFixed(1)}L Equity MIS Sleeve: Sized for ₹${riskAmountInr.toLocaleString('en-IN')} max risk (${suggestedQty} shares).`
+      : `₹${(capital / 100_000).toFixed(1)}L Multi-Asset Sleeve: Eligible for Equity Intraday + Hedged F&O Spreads (Portfolio heat <= 2.5%).`;
+
+  const autoExecutionReady =
+    !riskVeto &&
+    (action === 'BUY' || action === 'SELL' || action === 'BULL_PUT_SPREAD' || action === 'BEAR_CALL_SPREAD' || action === 'OPTIONS_IRON_CONDOR') &&
+    (!isFnoIndex || foMarginFeasible);
+
   const overallConfidence = clampConfidence(0.4 + Math.min(0.45, Math.abs(weightedScore) / 360));
 
   const reasonsForEntering =
@@ -642,6 +659,9 @@ export async function runTenAgentCouncil(input: RunCouncilInput): Promise<{
       riskRewardRatio: '1:1.5 / 1:2.5',
       suggestedQty,
       riskAmountInr,
+      capitalAllocationNote,
+      foMarginFeasible,
+      autoExecutionReady,
       weightedConsensusScore: weightedScore,
       confidence: overallConfidence,
       vetoedByRiskGuardian: riskVeto,

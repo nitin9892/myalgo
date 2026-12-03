@@ -23,6 +23,7 @@ import {
   AgentCouncilPanel,
   ExecutionModeOption,
   IndiaBrokerOption,
+  WorkspaceModeOption,
 } from '@/components/india/AgentCouncilPanel';
 import { OptionsChainPanel } from '@/components/india/OptionsChainPanel';
 import { NewsIntelligencePanel } from '@/components/india/NewsIntelligencePanel';
@@ -53,8 +54,9 @@ const SUPPORTED_TFS = ['1m', '3m', '5m', '15m', '30m', '1h', '1d', '1wk'] as con
 export default function QuantIndiaPage() {
   const [symbol, setSymbol] = useState('NIFTY');
   const [timeframe, setTimeframe] = useState<(typeof SUPPORTED_TFS)[number]>('5m');
-  const [capital, setCapital] = useState(500_000);
+  const [capital, setCapital] = useState(300_000);
   const [riskPerTradePct, setRiskPerTradePct] = useState(0.5);
+  const [workspaceMode, setWorkspaceMode] = useState<WorkspaceModeOption>('PERSONAL_PROP');
   const [activeTab, setActiveTab] = useState<TabKey>('COUNCIL');
 
   const [loading, setLoading] = useState(true);
@@ -70,8 +72,9 @@ export default function QuantIndiaPage() {
   const [candleSource, setCandleSource] = useState<string>('');
 
   const [brokerChoice, setBrokerChoice] = useState<IndiaBrokerOption>('OPENALGO');
-  const [executionMode, setExecutionMode] = useState<ExecutionModeOption>('PAPER');
+  const [executionMode, setExecutionMode] = useState<ExecutionModeOption>('AUTO_EXECUTION');
   const [executing, setExecuting] = useState(false);
+  const [autoRunning, setAutoRunning] = useState(false);
   const [execFeedback, setExecFeedback] = useState<{ ok: boolean; msg: string } | null>(null);
 
   useEffect(() => {
@@ -170,6 +173,7 @@ export default function QuantIndiaPage() {
           strategyName: decision.recommendedStrategyName,
           brokerType: brokerChoice,
           executionMode,
+          workspaceMode,
           paperTrade: executionMode === 'PAPER',
           vetoedByRiskGuardian: decision.vetoedByRiskGuardian,
           auditId: decision.auditId,
@@ -182,15 +186,53 @@ export default function QuantIndiaPage() {
       } else {
         setExecFeedback({
           ok: true,
-          msg: `${data.isPaper ? 'PAPER' : 'LIVE'} (${data.executionMode}) Order Executed via ${data.broker} (OrderID: ${
-            data.order?.orderId || 'OK'
-          }) @ ₹${data.order?.price}`,
+          msg: `${data.isPaper ? 'PAPER' : 'LIVE'} (${data.executionMode} • ${data.workspaceMode} • Tag ${data.algoTag}) via ${data.broker} @ ₹${data.order?.price}${
+            data.preFlightNotice ? ` — ${data.preFlightNotice}` : ''
+          }`,
         });
       }
     } catch (err: any) {
       setExecFeedback({ ok: false, msg: err?.message || 'Execution error' });
     } finally {
       setExecuting(false);
+    }
+  };
+
+  const handleRunAutoCycle = async () => {
+    setAutoRunning(true);
+    setExecFeedback(null);
+    try {
+      const token = typeof window !== 'undefined' ? localStorage.getItem('myalgo_access_token') || '' : '';
+      const res = await fetch('/api/india/auto-cycle', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { 'x-access-token': token } : {}),
+        },
+        body: JSON.stringify({
+          capital,
+          riskPerTradePct,
+          workspaceMode,
+          brokerType: brokerChoice,
+          symbols: ['RELIANCE', 'HDFCBANK', 'NIFTY'],
+        }),
+      });
+      const data = await res.json();
+      if (!data.success) {
+        setExecFeedback({ ok: false, msg: data.error || data.reason || 'Auto-cycle aborted' });
+      } else {
+        const summary = (data.results || [])
+          .map((r: any) => `${r.symbol}: ${r.action} (${r.routedStatus})`)
+          .join(' | ');
+        setExecFeedback({
+          ok: true,
+          msg: `Auto-Cycle [${data.workspaceMode} • ₹${(data.capitalInr / 100_000).toFixed(1)}L • ${data.istTime} IST]: ${summary}`,
+        });
+      }
+    } catch (err: any) {
+      setExecFeedback({ ok: false, msg: err?.message || 'Auto-cycle error' });
+    } finally {
+      setAutoRunning(false);
     }
   };
 
@@ -233,15 +275,26 @@ export default function QuantIndiaPage() {
             </p>
           </div>
 
-          <button
-            type="button"
-            disabled={loading}
-            onClick={() => runCouncil(symbol, timeframe)}
-            className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-emerald-500 hover:from-cyan-400 hover:to-emerald-400 text-slate-950 font-black text-xs flex items-center gap-2 shadow-lg shadow-cyan-500/20 disabled:opacity-50"
-          >
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-            {loading ? 'Analyzing 10 Agents...' : 'Run 10-Agent Council'}
-          </button>
+          <div className="flex items-center gap-2 flex-wrap">
+            <button
+              type="button"
+              disabled={autoRunning}
+              onClick={handleRunAutoCycle}
+              className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-cyan-500/40 text-cyan-300 font-black text-xs flex items-center gap-2 disabled:opacity-50"
+            >
+              <Activity className={`w-4 h-4 ${autoRunning ? 'animate-spin' : ''}`} />
+              {autoRunning ? 'Running Auto-Cycle...' : 'Run Auto-Cycle (Eq + F&O)'}
+            </button>
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => runCouncil(symbol, timeframe)}
+              className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-emerald-500 hover:from-cyan-400 hover:to-emerald-400 text-slate-950 font-black text-xs flex items-center gap-2 shadow-lg shadow-cyan-500/20 disabled:opacity-50"
+            >
+              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+              {loading ? 'Analyzing 10 Agents...' : 'Run 10-Agent Council'}
+            </button>
+          </div>
         </div>
 
         {/* Live NSE + BSE Watchlist Strip */}
@@ -325,16 +378,42 @@ export default function QuantIndiaPage() {
             ))}
           </div>
 
-          <div className="flex items-center gap-2">
-            <span className="text-slate-400 font-bold">Capital (₹):</span>
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <span className="text-slate-400 font-bold">Capital (₹1–5L):</span>
+            {[100_000, 250_000, 500_000].map((amt) => (
+              <button
+                key={amt}
+                type="button"
+                onClick={() => setCapital(amt)}
+                className={`px-2 py-1 rounded-lg font-mono font-bold border ${
+                  capital === amt
+                    ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500'
+                    : 'bg-slate-950 text-slate-400 border-slate-800'
+                }`}
+              >
+                ₹{(amt / 100_000).toFixed(amt === 250_000 ? 1 : 0)}L
+              </button>
+            ))}
             <input
               type="number"
               min={50000}
               step={50000}
               value={capital}
               onChange={(e) => setCapital(Number(e.target.value))}
-              className="w-28 px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 text-white font-mono"
+              className="w-24 px-2 py-1 rounded-lg bg-slate-950 border border-slate-800 text-white font-mono"
             />
+          </div>
+
+          <div className="flex items-center gap-2">
+            <span className="text-slate-400 font-bold">Workspace:</span>
+            <select
+              value={workspaceMode}
+              onChange={(e) => setWorkspaceMode(e.target.value as WorkspaceModeOption)}
+              className="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 text-amber-300 font-bold"
+            >
+              <option value="PERSONAL_PROP">Personal Prop (Eq + F&O)</option>
+              <option value="SAAS_TENANT">Commercial SaaS Tenant</option>
+            </select>
           </div>
 
           <div className="flex items-center gap-2">
@@ -398,6 +477,7 @@ export default function QuantIndiaPage() {
             <AgentCouncilPanel
               decision={decision}
               planTier={planTier}
+              workspaceMode={workspaceMode}
               executing={executing}
               execFeedback={execFeedback}
               brokerChoice={brokerChoice}
