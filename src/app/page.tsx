@@ -239,10 +239,10 @@ export default function QuantIndiaPage() {
 
   if (!brokerAllowedIndia) {
     return (
-      <div className="p-6 max-w-2xl mx-auto my-12 rounded-2xl bg-slate-900 border border-rose-500/40 text-center space-y-3">
-        <ShieldAlert className="w-10 h-10 text-rose-400 mx-auto" />
+      <div className="p-6 max-w-2xl mx-auto my-12 rounded-xl bg-[#07090f] border border-[#ff3b5c]/50 text-center space-y-3 shadow-2xl">
+        <ShieldAlert className="w-10 h-10 text-[#ff3b5c] mx-auto" />
         <h2 className="text-lg font-black text-white">Indian NSE Quant Suite Not Licensed on This Access Code</h2>
-        <p className="text-xs text-slate-300">
+        <p className="text-xs text-zinc-300">
           Your current Access Token does not include Indian NSE permissions. Contact Admin to enable Indian NSE Equity & Derivatives modules.
         </p>
       </div>
@@ -250,107 +250,119 @@ export default function QuantIndiaPage() {
   }
 
   return (
-    <div className="p-4 sm:p-6 max-w-[1600px] mx-auto space-y-5">
-      {/* Top Hero & Controls */}
-      <div className="p-5 rounded-2xl bg-slate-900 border border-slate-800 space-y-4 shadow-xl">
+    <div className="max-w-[1600px] mx-auto space-y-5">
+      {/* Top Terminal Command Bar */}
+      <div className="p-5 rounded-xl bg-[#07090f] border border-[#1b2232] space-y-4 shadow-2xl relative overflow-hidden">
+        <div className="absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-[#2962ff] via-[#ffb020] to-[#00e676]" />
+
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 text-[10px] font-mono font-bold">
+              <span className="px-2.5 py-0.5 rounded bg-[#2962ff]/15 border border-[#2962ff]/50 text-[#60a5fa] text-[10px] font-mono font-black tracking-wide">
                 NSE & BSE INSTITUTIONAL QUANT
               </span>
-              <span className="px-2.5 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-500/40 text-cyan-300 text-[10px] font-mono font-bold">
+              <span className="px-2.5 py-0.5 rounded bg-[#ffb020]/15 border border-[#ffb020]/40 text-[#ffb020] text-[10px] font-mono font-bold">
                 ZERODHA • UPSTOX • DHAN • ANGEL • OPENALGO
               </span>
-              <span className="px-2.5 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/40 text-amber-300 text-[10px] font-mono font-bold">
+              <span className="px-2.5 py-0.5 rounded bg-[#00e676]/15 border border-[#00e676]/40 text-[#00e676] text-[10px] font-mono font-black">
                 TIER: {planTier}
               </span>
-              {candleSource && <span className="text-[10px] font-mono text-slate-400">Feed: {candleSource}</span>}
+              {candleSource && <span className="text-[10px] font-mono text-zinc-400">Feed: {candleSource}</span>}
             </div>
-            <h1 className="text-xl sm:text-2xl font-black text-white mt-1.5 flex items-center gap-2">
-              <Cpu className="w-6 h-6 text-cyan-400" />
-              AI Quant India — 10-Agent Council & Institutional Research Desk
+            <h1 className="text-xl sm:text-2xl font-black text-white mt-2 flex items-center gap-2.5 tracking-tight">
+              <Cpu className="w-6 h-6 text-[#60a5fa]" />
+              AI Quant India — 10-Agent Council &amp; Execution Desk
             </h1>
-            <p className="text-xs text-slate-400 mt-0.5">
-              10 specialized research, technical, news, options, volume, sentiment & deterministic veto agents collaborating over weighted evidence.
+            <p className="text-xs text-zinc-400 mt-0.5">
+              10 specialized research, technical, news, options, order-flow, sentiment &amp; deterministic Risk Guardian veto agents.
             </p>
           </div>
 
-          <div className="flex items-center gap-2 flex-wrap">
+          <div className="flex items-center gap-2.5 flex-wrap">
             <button
               type="button"
               disabled={autoRunning}
               onClick={handleRunAutoCycle}
-              className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-cyan-500/40 text-cyan-300 font-black text-xs flex items-center gap-2 disabled:opacity-50"
+              className="px-4 py-2.5 rounded-lg bg-[#ffb020]/10 hover:bg-[#ffb020]/20 border border-[#ffb020]/50 text-[#ffb020] font-mono font-black text-xs flex items-center gap-2 disabled:opacity-50 transition-all"
             >
               <Activity className={`w-4 h-4 ${autoRunning ? 'animate-spin' : ''}`} />
-              {autoRunning ? 'Running Auto-Cycle...' : 'Run Auto-Cycle (Eq + F&O)'}
+              {autoRunning ? 'RUNNING AUTO-CYCLE...' : 'AUTO-CYCLE (EQ + F&O)'}
             </button>
             <button
               type="button"
               disabled={loading}
               onClick={() => runCouncil(symbol, timeframe)}
-              className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-emerald-500 hover:from-cyan-400 hover:to-emerald-400 text-slate-950 font-black text-xs flex items-center gap-2 shadow-lg shadow-cyan-500/20 disabled:opacity-50"
+              className="px-5 py-2.5 rounded-lg bg-[#2962ff] hover:bg-blue-500 text-white font-mono font-black text-xs flex items-center gap-2 shadow-[0_0_24px_rgba(41,98,255,0.45)] disabled:opacity-50 transition-all"
             >
               <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-              {loading ? 'Analyzing 10 Agents...' : 'Run 10-Agent Council'}
+              {loading ? 'ANALYZING 10 AGENTS...' : 'RUN 10-AGENT COUNCIL'}
             </button>
           </div>
         </div>
 
-        {/* Live NSE + BSE Watchlist Strip */}
+        {/* Live NSE + BSE Quote Matrix */}
         {snapshot && snapshot.quotes.length > 0 && (
-          <div className="pt-3 border-t border-slate-800 space-y-2">
-            <div className="flex items-center justify-between text-[11px] font-mono text-slate-400">
-              <span>LIVE NSE & BSE SNAPSHOT</span>
+          <div className="pt-3 border-t border-[#1b2232] space-y-2">
+            <div className="flex items-center justify-between text-[11px] font-mono text-zinc-400">
+              <span className="font-bold tracking-wider text-zinc-300">LIVE NSE &amp; BSE TAPE</span>
               <span>
-                Bluechips: <strong className="text-emerald-400">{snapshot.advances} Adv</strong> /{' '}
-                <strong className="text-rose-400">{snapshot.declines} Dec</strong> ({snapshot.breadthPct}% Bullish)
+                Breadth: <strong className="text-[#00e676]">{snapshot.advances} ADV</strong> /{' '}
+                <strong className="text-[#ff3b5c]">{snapshot.declines} DEC</strong>{' '}
+                <span className="text-[#ffb020]">({snapshot.breadthPct}% Bullish)</span>
               </span>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2">
-              {snapshot.quotes.slice(0, 8).map((q) => (
-                <button
-                  key={q.symbol}
-                  type="button"
-                  onClick={() => {
-                    const next = q.symbol === 'INDIAVIX' ? 'NIFTY' : q.symbol;
-                    setSymbol(next);
-                    if (q.symbol !== 'INDIAVIX') runCouncil(next, timeframe);
-                  }}
-                  className={`p-2.5 rounded-xl border text-left transition-all ${
-                    symbol === q.symbol
-                      ? 'bg-cyan-500/15 border-cyan-500/60'
-                      : 'bg-slate-950/70 border-slate-800 hover:border-slate-700'
-                  }`}
-                >
-                  <div className="flex items-center justify-between text-[10px] font-mono">
-                    <span className="font-bold text-slate-300">{q.symbol}</span>
-                    <span className={q.change >= 0 ? 'text-emerald-400' : 'text-rose-400'}>
-                      {q.change >= 0 ? '+' : ''}
-                      {q.changePct}%
-                    </span>
-                  </div>
-                  <div className="text-xs font-black font-mono text-white mt-0.5">
-                    {q.symbol === 'INDIAVIX' ? q.price.toFixed(2) : `₹${q.price.toLocaleString('en-IN')}`}
-                  </div>
-                </button>
-              ))}
+              {snapshot.quotes.slice(0, 8).map((q) => {
+                const up = q.change >= 0;
+                const active = symbol === q.symbol;
+                return (
+                  <button
+                    key={q.symbol}
+                    type="button"
+                    onClick={() => {
+                      const next = q.symbol === 'INDIAVIX' ? 'NIFTY' : q.symbol;
+                      setSymbol(next);
+                      if (q.symbol !== 'INDIAVIX') runCouncil(next, timeframe);
+                    }}
+                    className={`p-2.5 rounded-lg border text-left transition-all relative overflow-hidden ${
+                      active
+                        ? 'bg-[#0f172a] border-[#2962ff] shadow-[0_0_16px_-4px_rgba(41,98,255,0.55)]'
+                        : 'bg-[#030508] border-[#1b2232] hover:border-[#2a3650]'
+                    }`}
+                  >
+                    <div
+                      className={`absolute left-0 top-0 bottom-0 w-[3px] ${
+                        up ? 'bg-[#00e676]' : 'bg-[#ff3b5c]'
+                      }`}
+                    />
+                    <div className="flex items-center justify-between text-[10px] font-mono pl-1">
+                      <span className="font-black text-zinc-200">{q.symbol}</span>
+                      <span className={`font-bold ${up ? 'text-[#00e676]' : 'text-[#ff3b5c]'}`}>
+                        {up ? '+' : ''}
+                        {q.changePct}%
+                      </span>
+                    </div>
+                    <div className="text-xs font-black font-mono text-white mt-0.5 pl-1">
+                      {q.symbol === 'INDIAVIX' ? q.price.toFixed(2) : `₹${q.price.toLocaleString('en-IN')}`}
+                    </div>
+                  </button>
+                );
+              })}
             </div>
           </div>
         )}
 
         {/* Symbol, Timeframes (1m -> 1wk), Capital & Risk */}
-        <div className="pt-2 flex flex-wrap items-center gap-3 text-xs">
+        <div className="pt-2 border-t border-[#161c2a] flex flex-wrap items-center gap-3 text-xs">
           <div className="flex items-center gap-2">
-            <span className="text-slate-400 font-bold">Ticker:</span>
+            <span className="text-zinc-400 font-mono font-bold text-[11px]">SYMBOL:</span>
             <select
               value={symbol}
               onChange={(e) => {
                 setSymbol(e.target.value);
                 runCouncil(e.target.value, timeframe);
               }}
-              className="px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-white font-mono font-bold"
+              className="px-3 py-1.5 rounded-lg bg-[#030508] border border-[#222c42] text-white font-mono font-black focus:border-[#2962ff] focus:outline-none"
             >
               {WATCH_SYMBOLS.map((s) => (
                 <option key={s} value={s}>{s}</option>
@@ -358,8 +370,7 @@ export default function QuantIndiaPage() {
             </select>
           </div>
 
-          <div className="flex items-center gap-1 flex-wrap">
-            <span className="text-slate-400 font-bold mr-1">Timeframe:</span>
+          <div className="flex items-center gap-1 flex-wrap bg-[#030508] p-1 rounded-lg border border-[#1b2232]">
             {SUPPORTED_TFS.map((tf) => (
               <button
                 key={tf}
@@ -368,10 +379,10 @@ export default function QuantIndiaPage() {
                   setTimeframe(tf);
                   runCouncil(symbol, tf);
                 }}
-                className={`px-2 py-1 rounded-lg font-mono font-bold border ${
+                className={`px-2.5 py-1 rounded font-mono font-bold text-[11px] transition-all ${
                   timeframe === tf
-                    ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500'
-                    : 'bg-slate-950 text-slate-400 border-slate-800'
+                    ? 'bg-[#2962ff] text-white shadow-[0_0_12px_rgba(41,98,255,0.5)]'
+                    : 'text-zinc-400 hover:text-white'
                 }`}
               >
                 {tf}
@@ -380,16 +391,16 @@ export default function QuantIndiaPage() {
           </div>
 
           <div className="flex items-center gap-1.5 flex-wrap">
-            <span className="text-slate-400 font-bold">Capital (₹1–5L):</span>
+            <span className="text-zinc-400 font-mono font-bold text-[11px]">CAPITAL:</span>
             {[100_000, 250_000, 500_000].map((amt) => (
               <button
                 key={amt}
                 type="button"
                 onClick={() => setCapital(amt)}
-                className={`px-2 py-1 rounded-lg font-mono font-bold border ${
+                className={`px-2.5 py-1 rounded-lg font-mono font-bold border text-[11px] transition-all ${
                   capital === amt
-                    ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500'
-                    : 'bg-slate-950 text-slate-400 border-slate-800'
+                    ? 'bg-[#ffb020]/20 text-[#ffb020] border-[#ffb020]'
+                    : 'bg-[#030508] text-zinc-400 border-[#1b2232] hover:text-white'
                 }`}
               >
                 ₹{(amt / 100_000).toFixed(amt === 250_000 ? 1 : 0)}L
@@ -401,24 +412,24 @@ export default function QuantIndiaPage() {
               step={50000}
               value={capital}
               onChange={(e) => setCapital(Number(e.target.value))}
-              className="w-24 px-2 py-1 rounded-lg bg-slate-950 border border-slate-800 text-white font-mono"
+              className="w-24 px-2 py-1 rounded-lg bg-[#030508] border border-[#222c42] text-white font-mono focus:border-[#2962ff] focus:outline-none"
             />
           </div>
 
           <div className="flex items-center gap-2">
-            <span className="text-slate-400 font-bold">Workspace:</span>
+            <span className="text-zinc-400 font-mono font-bold text-[11px]">MODE:</span>
             <select
               value={workspaceMode}
               onChange={(e) => setWorkspaceMode(e.target.value as WorkspaceModeOption)}
-              className="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 text-amber-300 font-bold"
+              className="px-2.5 py-1 rounded-lg bg-[#030508] border border-[#222c42] text-[#ffb020] font-mono font-bold focus:outline-none"
             >
-              <option value="PERSONAL_PROP">Personal Prop (Eq + F&O)</option>
+              <option value="PERSONAL_PROP">Personal Prop (Eq + F&amp;O)</option>
               <option value="SAAS_TENANT">Commercial SaaS Tenant</option>
             </select>
           </div>
 
           <div className="flex items-center gap-2">
-            <span className="text-slate-400 font-bold">Risk (%):</span>
+            <span className="text-zinc-400 font-mono font-bold text-[11px]">RISK %:</span>
             <input
               type="number"
               min={0.1}
@@ -426,24 +437,24 @@ export default function QuantIndiaPage() {
               step={0.1}
               value={riskPerTradePct}
               onChange={(e) => setRiskPerTradePct(Number(e.target.value))}
-              className="w-16 px-2 py-1 rounded-lg bg-slate-950 border border-slate-800 text-white font-mono"
+              className="w-16 px-2 py-1 rounded-lg bg-[#030508] border border-[#222c42] text-white font-mono focus:border-[#2962ff] focus:outline-none"
             />
           </div>
         </div>
       </div>
 
       {error && (
-        <div className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/40 text-xs font-mono text-rose-300">{error}</div>
+        <div className="p-4 rounded-xl bg-[#ff3b5c]/10 border border-[#ff3b5c]/50 text-xs font-mono text-rose-300">{error}</div>
       )}
 
-      {/* Navigation Tabs */}
-      <div className="flex items-center gap-2 flex-wrap border-b border-slate-800 pb-3">
+      {/* Pro Workspace Module Tabs */}
+      <div className="flex items-center gap-2 flex-wrap border-b border-[#1b2232] pb-3">
         {[
           { id: 'COUNCIL' as TabKey, label: '10-Agent AI War Room', icon: Bot },
-          { id: 'OPTIONS' as TabKey, label: 'Options Intelligence & Greeks', icon: Layers },
-          { id: 'NEWS' as TabKey, label: `Live News & Macro (${news?.items.length ?? 0})`, icon: Newspaper },
-          { id: 'BACKTEST' as TabKey, label: 'Quant Lab (Walk-Forward & Monte Carlo)', icon: TrendingUp },
-          { id: 'COMPLIANCE' as TabKey, label: 'SEBI Compliance & SaaS Tiers', icon: Scale },
+          { id: 'OPTIONS' as TabKey, label: 'Options Chain & Greeks', icon: Layers },
+          { id: 'NEWS' as TabKey, label: `Live News Wire (${news?.items.length ?? 0})`, icon: Newspaper },
+          { id: 'BACKTEST' as TabKey, label: 'Walk-Forward & Monte Carlo', icon: TrendingUp },
+          { id: 'COMPLIANCE' as TabKey, label: 'SEBI & SaaS Licensing', icon: Scale },
         ].map((t) => {
           const Icon = t.icon;
           const active = activeTab === t.id;
@@ -452,10 +463,10 @@ export default function QuantIndiaPage() {
               key={t.id}
               type="button"
               onClick={() => setActiveTab(t.id)}
-              className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 border transition-all ${
+              className={`px-4 py-2 rounded-lg text-xs font-mono font-bold flex items-center gap-2 border transition-all ${
                 active
-                  ? 'bg-cyan-500 text-slate-950 border-cyan-400 shadow-lg shadow-cyan-500/20'
-                  : 'bg-slate-900 text-slate-300 border-slate-800 hover:border-slate-700 hover:text-white'
+                  ? 'bg-[#2962ff] text-white border-blue-400 shadow-[0_0_20px_rgba(41,98,255,0.45)]'
+                  : 'bg-[#07090f] text-zinc-400 border-[#1b2232] hover:border-[#2c3852] hover:text-white'
               }`}
             >
               <Icon className="w-4 h-4" />
@@ -466,10 +477,10 @@ export default function QuantIndiaPage() {
       </div>
 
       {loading && !decision ? (
-        <div className="p-12 rounded-2xl bg-slate-900 border border-slate-800 flex flex-col items-center justify-center gap-3 text-slate-400">
-          <Activity className="w-8 h-8 animate-pulse text-cyan-400" />
-          <p className="text-xs font-mono">
-            Orchestrating 10 Agents across NSE/BSE Candles, Live Option Chain Feeds, RBI/Market RSS Wire & Walk-Forward Quant Models...
+        <div className="p-12 rounded-xl bg-[#07090f] border border-[#1b2232] flex flex-col items-center justify-center gap-3 text-zinc-400">
+          <Activity className="w-8 h-8 animate-spin text-[#2962ff]" />
+          <p className="text-xs font-mono text-zinc-300">
+            ORCHESTRATING 10 AGENTS ACROSS NSE/BSE CANDLES, OPTION CHAIN, RSS WIRE &amp; QUANT MODELS...
           </p>
         </div>
       ) : (

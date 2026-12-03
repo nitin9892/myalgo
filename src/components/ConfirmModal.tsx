@@ -52,26 +52,26 @@ export default function ConfirmModal({
     switch (type) {
       case 'danger':
         return (
-          <div className="w-12 h-12 rounded-2xl bg-rose-500/20 text-rose-400 border border-rose-500/30 flex items-center justify-center shrink-0 shadow-lg shadow-rose-500/20">
+          <div className="w-12 h-12 rounded-xl bg-[#ff3b5c]/20 text-[#ff3b5c] border border-[#ff3b5c]/40 flex items-center justify-center shrink-0 shadow-[0_0_20px_rgba(255,59,92,0.25)]">
             <AlertOctagon className="w-6 h-6 animate-pulse" />
           </div>
         );
       case 'warning':
         return (
-          <div className="w-12 h-12 rounded-2xl bg-amber-500/20 text-amber-400 border border-amber-500/30 flex items-center justify-center shrink-0 shadow-lg shadow-amber-500/20">
+          <div className="w-12 h-12 rounded-xl bg-[#ffb020]/20 text-[#ffb020] border border-[#ffb020]/40 flex items-center justify-center shrink-0 shadow-[0_0_20px_rgba(255,176,32,0.25)]">
             <AlertTriangle className="w-6 h-6" />
           </div>
         );
       case 'success':
         return (
-          <div className="w-12 h-12 rounded-2xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 flex items-center justify-center shrink-0 shadow-lg shadow-emerald-500/20">
+          <div className="w-12 h-12 rounded-xl bg-[#00e676]/20 text-[#00e676] border border-[#00e676]/40 flex items-center justify-center shrink-0 shadow-[0_0_20px_rgba(0,230,118,0.25)]">
             <CheckCircle2 className="w-6 h-6" />
           </div>
         );
       case 'info':
       default:
         return (
-          <div className="w-12 h-12 rounded-2xl bg-cyan-500/20 text-cyan-400 border border-cyan-500/30 flex items-center justify-center shrink-0 shadow-lg shadow-cyan-500/20">
+          <div className="w-12 h-12 rounded-xl bg-[#2962ff]/20 text-[#60a5fa] border border-[#2962ff]/40 flex items-center justify-center shrink-0 shadow-[0_0_20px_rgba(41,98,255,0.25)]">
             <Info className="w-6 h-6" />
           </div>
         );
@@ -81,26 +81,26 @@ export default function ConfirmModal({
   const getConfirmButtonClasses = () => {
     switch (type) {
       case 'danger':
-        return 'bg-rose-500 hover:bg-rose-600 text-white shadow-lg shadow-rose-500/30';
+        return 'bg-[#ff3b5c] hover:bg-rose-500 text-white shadow-[0_0_20px_rgba(255,59,92,0.35)]';
       case 'warning':
-        return 'bg-amber-500 hover:bg-amber-600 text-slate-950 font-black shadow-lg shadow-amber-500/25';
+        return 'bg-[#ffb020] hover:bg-amber-400 text-black font-black shadow-[0_0_20px_rgba(255,176,32,0.3)]';
       case 'success':
-        return 'bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-black shadow-lg shadow-emerald-500/25';
+        return 'bg-[#00e676] hover:bg-emerald-400 text-black font-black shadow-[0_0_20px_rgba(0,230,118,0.3)]';
       case 'info':
       default:
-        return 'bg-cyan-500 hover:bg-cyan-600 text-slate-950 font-black shadow-lg shadow-cyan-500/25';
+        return 'bg-[#2962ff] hover:bg-blue-500 text-white font-black shadow-[0_0_20px_rgba(41,98,255,0.35)]';
     }
   };
 
   return (
-    <div className="fixed inset-0 z-[9999] bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-150">
-      <div 
-        className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-3xl shadow-2xl p-6 space-y-4 animate-in zoom-in-95 duration-150 relative overflow-hidden"
+    <div className="fixed inset-0 z-[9999] bg-black/85 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-150">
+      <div
+        className="w-full max-w-md bg-[#07090f] border border-[#1f293d] rounded-2xl shadow-2xl p-6 space-y-4 animate-in zoom-in-95 duration-150 relative overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top Accent Line */}
-        <div className={`absolute top-0 left-0 right-0 h-1.5 ${
-          type === 'danger' ? 'bg-rose-500' : (type === 'warning' ? 'bg-amber-500' : (type === 'success' ? 'bg-emerald-500' : 'bg-cyan-500'))
+        <div className={`absolute top-0 left-0 right-0 h-1 ${
+          type === 'danger' ? 'bg-[#ff3b5c]' : (type === 'warning' ? 'bg-[#ffb020]' : (type === 'success' ? 'bg-[#00e676]' : 'bg-[#2962ff]'))
         }`} />
 
         {/* Header Row */}

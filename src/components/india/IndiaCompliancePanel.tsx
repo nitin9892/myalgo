@@ -53,42 +53,42 @@ export function IndiaCompliancePanel({ currentPlanTier }: IndiaCompliancePanelPr
   return (
     <div className="space-y-5">
       {/* SEBI & NSE Regulatory Framework Breakdown */}
-      <div className="p-5 rounded-2xl bg-slate-900 border border-amber-500/40 space-y-4">
+      <div className="p-5 rounded-xl bg-[#07090f] border border-[#ffb020]/40 space-y-4">
         <div className="flex items-start gap-3">
-          <Scale className="w-6 h-6 text-amber-400 shrink-0 mt-0.5" />
+          <Scale className="w-6 h-6 text-[#ffb020] shrink-0 mt-0.5" />
           <div>
             <h3 className="text-base font-black text-white">
-              SEBI & NSE Algorithmic Compliance Architecture Checklist
+              SEBI &amp; NSE Algorithmic Compliance Architecture Checklist
             </h3>
-            <p className="text-xs text-slate-300 mt-1 leading-relaxed">
+            <p className="text-xs text-zinc-300 mt-1 leading-relaxed">
               Calling a platform &ldquo;AI&rdquo; or &ldquo;software&rdquo; does not create exemption under Indian securities law. Before commercial public onboarding or automated client execution, complete formal review with specialized Indian securities counsel.
             </p>
           </div>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
-          <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-1.5">
-            <div className="font-black text-cyan-300">1. Legal Classification Separation</div>
-            <ul className="space-y-1 text-slate-300 text-[11px]">
+          <div className="p-3.5 rounded-xl bg-[#030508] border border-[#1b2232] space-y-1.5">
+            <div className="font-black text-[#60a5fa]">1. Legal Classification Separation</div>
+            <ul className="space-y-1 text-zinc-300 text-[11px]">
               <li>• <strong>Personal Prop Trading:</strong> Own capital on authorized API</li>
               <li>• <strong>SaaS Tooling:</strong> Neutral software without advisory claims</li>
               <li>• <strong>RA / IA Signals:</strong> Requires SEBI RA/IA registration if selling curated calls</li>
             </ul>
           </div>
-          <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-1.5">
-            <div className="font-black text-emerald-300">2. Exchange & Broker Order Controls</div>
-            <ul className="space-y-1 text-slate-300 text-[11px]">
-              <li>• Static IP whitelisting & unique Exchange Algo ID tagging per SEBI retail algo norms</li>
+          <div className="p-3.5 rounded-xl bg-[#030508] border border-[#1b2232] space-y-1.5">
+            <div className="font-black text-[#00e676]">2. Exchange &amp; Broker Order Controls</div>
+            <ul className="space-y-1 text-zinc-300 text-[11px]">
+              <li>• Static IP whitelisting &amp; unique Exchange Algo ID tagging per SEBI retail algo norms</li>
               <li>• Broker empanelment / white-box vs black-box algo registration</li>
-              <li>• Daily OAuth session renewal & encrypted server-side secrets</li>
+              <li>• Daily OAuth session renewal &amp; encrypted server-side secrets</li>
             </ul>
           </div>
-          <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-1.5">
-            <div className="font-black text-purple-300">3. Built-In Technical Safeguards</div>
-            <ul className="space-y-1 text-slate-300 text-[11px]">
+          <div className="p-3.5 rounded-xl bg-[#030508] border border-[#1b2232] space-y-1.5">
+            <div className="font-black text-[#ffb020]">3. Built-In Technical Safeguards</div>
+            <ul className="space-y-1 text-zinc-300 text-[11px]">
               <li>• Live routing disabled by default (<code className="text-white">LIVE_TRADING_ENABLED=false</code>)</li>
               <li>• Non-overridable deterministic Risk Guardian + Kill Switch</li>
-              <li>• Multi-tenant data isolation & zero synthetic market data</li>
+              <li>• Multi-tenant data isolation &amp; zero synthetic market data</li>
             </ul>
           </div>
         </div>
@@ -98,10 +98,10 @@ export function IndiaCompliancePanel({ currentPlanTier }: IndiaCompliancePanelPr
       <div className="space-y-3">
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-black text-white flex items-center gap-2">
-            <ShieldCheck className="w-4 h-4 text-emerald-400" />
+            <ShieldCheck className="w-4 h-4 text-[#00e676]" />
             Commercial Multi-Tier SaaS Licensing Matrix
           </h3>
-          <span className="text-xs font-mono text-cyan-300">Active License Tier: {currentPlanTier}</span>
+          <span className="text-xs font-mono text-[#ffb020] font-bold">Active License Tier: {currentPlanTier}</span>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
@@ -110,24 +110,24 @@ export function IndiaCompliancePanel({ currentPlanTier }: IndiaCompliancePanelPr
             return (
               <div
                 key={tier.name}
-                className={`p-4 rounded-2xl border flex flex-col justify-between gap-4 ${
+                className={`p-4 rounded-xl border flex flex-col justify-between gap-4 ${
                   isCurrent
-                    ? 'bg-cyan-950/25 border-cyan-500 shadow-lg shadow-cyan-500/10'
-                    : 'bg-slate-900 border-slate-800'
+                    ? 'bg-[#2962ff]/12 border-[#2962ff] shadow-[0_0_24px_-6px_rgba(41,98,255,0.45)]'
+                    : 'bg-[#07090f] border-[#1b2232]'
                 }`}
               >
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-black text-white">{tier.name}</span>
                     {isCurrent ? (
-                      <span className="px-2 py-0.5 rounded bg-cyan-500 text-slate-950 text-[10px] font-black">
+                      <span className="px-2 py-0.5 rounded bg-[#2962ff] text-white text-[10px] font-mono font-black">
                         ACTIVE
                       </span>
                     ) : (
-                      <Lock className="w-3.5 h-3.5 text-slate-500" />
+                      <Lock className="w-3.5 h-3.5 text-zinc-500" />
                     )}
                   </div>
-                  <div className="text-lg font-black font-mono text-emerald-400">{tier.price}</div>
+                  <div className="text-lg font-black font-mono text-[#00e676]">{tier.price}</div>
                   <ul className="space-y-1.5 text-[11px] text-slate-300 pt-2 border-t border-slate-800">
                     {tier.features.map((f, i) => (
                       <li key={i} className="flex items-start gap-1.5">

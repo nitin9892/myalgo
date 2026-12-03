@@ -35,7 +35,7 @@ export default function RootLayout({
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
       </head>
-      <body className="bg-slate-950 text-slate-100 min-h-screen antialiased transition-colors duration-200">
+      <body className="bg-[#020305] text-zinc-100 min-h-screen antialiased transition-colors duration-200 bg-terminal-grid">
         <ThemeProvider>
           <ModalProvider>
             <AppShell>

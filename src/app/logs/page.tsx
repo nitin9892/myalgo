@@ -104,14 +104,14 @@ export default function LogsPage() {
 
   return (
     <div className="space-y-6 max-w-5xl">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-slate-800">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-[#1b2232]">
         <div>
-          <h1 className="text-2xl font-bold text-white flex items-center gap-2">
-            <Terminal className="w-6 h-6 text-emerald-400" />
+          <h1 className="text-2xl font-black text-white flex items-center gap-2">
+            <Terminal className="w-6 h-6 text-[#60a5fa]" />
             Live Execution &amp; Audit Logs
           </h1>
-          <p className="text-sm text-slate-400 mt-1">
-            Real-time IST audit log of strategy signals, broker orders, 35% trailing SL updates, and risk actions.
+          <p className="text-sm text-zinc-400 mt-1">
+            Real-time IST audit stream of 10-agent consensus, Indian broker routing, Risk Guardian checks, and kill-switch events.
           </p>
         </div>
 
@@ -119,68 +119,68 @@ export default function LogsPage() {
           <button
             onClick={handleManualRefresh}
             disabled={loading}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold border border-slate-700 transition-colors"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0c1018] hover:bg-[#141c2c] text-zinc-200 text-xs font-mono font-bold border border-[#222c42] transition-colors"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-            Refresh
+            REFRESH
           </button>
           <button
             onClick={handleClearLogs}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 text-xs font-semibold border border-rose-500/30 transition-colors"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#ff3b5c]/15 hover:bg-[#ff3b5c] text-[#ff6b84] hover:text-white text-xs font-mono font-bold border border-[#ff3b5c]/40 transition-colors"
           >
             <Trash2 className="w-3.5 h-3.5" />
-            Clear
+            CLEAR
           </button>
         </div>
       </div>
 
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-900/60 p-3 rounded-xl border border-slate-800 text-xs">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#07090f] p-3 rounded-xl border border-[#1b2232] text-xs">
         <div className="flex items-center gap-1.5 flex-wrap">
-          <span className="text-slate-400 font-semibold mr-1 flex items-center gap-1">
-            <Filter className="w-3.5 h-3.5 text-cyan-400" /> Filter:
+          <span className="text-zinc-400 font-mono font-bold mr-1 flex items-center gap-1">
+            <Filter className="w-3.5 h-3.5 text-[#ffb020]" /> FILTER:
           </span>
           {['ALL', 'TRADE_SIGNAL', 'INFO', 'WARN', 'ERROR'].map((lvl) => (
             <button
               key={lvl}
               onClick={() => setSelectedLevel(lvl)}
-              className={`px-2.5 py-1 rounded-md font-semibold transition-all ${
+              className={`px-2.5 py-1 rounded font-mono font-bold transition-all border ${
                 selectedLevel === lvl
-                  ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40'
-                  : 'bg-slate-800 text-slate-400 hover:text-slate-200 border border-slate-700/60'
+                  ? 'bg-[#2962ff] text-white border-blue-400 shadow-[0_0_12px_rgba(41,98,255,0.4)]'
+                  : 'bg-[#030508] text-zinc-400 hover:text-white border-[#1b2232]'
               }`}
             >
-              {lvl === 'TRADE_SIGNAL' ? '⚡ Signals' : lvl}
+              {lvl === 'TRADE_SIGNAL' ? 'SIGNALS' : lvl}
             </button>
           ))}
         </div>
 
         <div className="relative min-w-[200px]">
-          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
+          <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 top-2.5" />
           <input
             type="text"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             placeholder="Search symbol, source, or text..."
-            className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-slate-200 placeholder-slate-500 text-xs focus:outline-none focus:border-emerald-500"
+            className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-[#030508] border border-[#222c42] text-zinc-200 placeholder-zinc-600 text-xs focus:outline-none focus:border-[#2962ff]"
           />
         </div>
       </div>
 
-      <div className="rounded-2xl bg-slate-900 border border-slate-800 overflow-hidden font-mono text-xs shadow-2xl">
-        <div className="bg-slate-950 px-4 py-3 border-b border-slate-800 flex items-center justify-between text-slate-400">
-          <span className="flex items-center gap-2">
-            <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span>
-            Streaming live audit logs ({filteredLogs.length} events)
+      <div className="rounded-xl bg-[#07090f] border border-[#1b2232] overflow-hidden font-mono text-xs shadow-2xl">
+        <div className="bg-[#030508] px-4 py-3 border-b border-[#1b2232] flex items-center justify-between text-zinc-400">
+          <span className="flex items-center gap-2 font-bold text-zinc-200">
+            <span className="w-2 h-2 rounded-full bg-[#00e676] animate-pulse shadow-[0_0_8px_#00e676]"></span>
+            STREAMING AUDIT TELEMETRY ({filteredLogs.length} EVENTS)
           </span>
-          <span className="text-[11px] text-slate-500">Auto-refresh ({lastRefreshed || 'Syncing...'})</span>
+          <span className="text-[11px] text-[#ffb020]">{lastRefreshed || 'Syncing...'}</span>
         </div>
 
-        <div className="divide-y divide-slate-800/80 max-h-[550px] overflow-y-auto">
+        <div className="divide-y divide-[#161c2a] max-h-[550px] overflow-y-auto">
           {filteredLogs.length === 0 ? (
-            <div className="p-12 text-center text-slate-500 font-sans">
-              <Terminal className="w-8 h-8 mx-auto mb-2 opacity-40 text-slate-400" />
+            <div className="p-12 text-center text-zinc-500 font-sans">
+              <Terminal className="w-8 h-8 mx-auto mb-2 opacity-40 text-zinc-400" />
               <p>No audit logs found for the selected filter.</p>
-              <p className="text-xs text-slate-600 mt-1">Logs will appear automatically as trade cycles and broker orders run.</p>
+              <p className="text-xs text-zinc-600 mt-1">Logs will appear automatically as trade cycles and broker orders run.</p>
             </div>
           ) : (
             filteredLogs.map((log) => {
@@ -198,21 +198,21 @@ export default function LogsPage() {
                 : 'Now';
 
               return (
-                <div key={log.id} className="py-2.5 px-4 flex flex-col sm:flex-row sm:items-start gap-3 hover:bg-slate-800/40 transition-colors">
-                  <span className="text-slate-500 shrink-0 font-medium">{formattedTime}</span>
+                <div key={log.id} className="py-2.5 px-4 flex flex-col sm:flex-row sm:items-start gap-3 hover:bg-[#0c1018] transition-colors">
+                  <span className="text-zinc-500 shrink-0 font-medium">{formattedTime}</span>
                   <span className={`px-2 py-0.5 rounded text-[10px] font-bold shrink-0 ${
                     isTrade
-                      ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
+                      ? 'bg-[#00e676]/15 text-[#00e676] border border-[#00e676]/40'
                       : isErr
-                      ? 'bg-rose-500/15 text-rose-400 border border-rose-500/30'
+                      ? 'bg-[#ff3b5c]/15 text-[#ff3b5c] border border-[#ff3b5c]/40'
                       : isWarn
-                      ? 'bg-amber-500/15 text-amber-400 border border-amber-500/30'
-                      : 'bg-slate-800 text-slate-300 border border-slate-700/60'
+                      ? 'bg-[#ffb020]/15 text-[#ffb020] border border-[#ffb020]/40'
+                      : 'bg-[#0c1018] text-zinc-300 border border-[#222c42]'
                   }`}>
                     {log.level}
                   </span>
-                  <span className="text-cyan-400 shrink-0 font-semibold">{log.source}</span>
-                  <span className="text-slate-200 break-words flex-1">{log.message}</span>
+                  <span className="text-[#60a5fa] shrink-0 font-bold">{log.source}</span>
+                  <span className="text-zinc-200 break-words flex-1">{log.message}</span>
                 </div>
               );
             })

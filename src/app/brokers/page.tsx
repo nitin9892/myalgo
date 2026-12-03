@@ -471,16 +471,16 @@ export default function BrokersPage() {
   return (
     <div className="space-y-6 max-w-4xl">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-slate-800">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-[#1b2232]">
         <div>
-          <h1 className="text-2xl font-bold text-white flex items-center gap-2">
-            <Wallet className="w-6 h-6 text-emerald-400" />
+          <h1 className="text-2xl font-black text-white flex items-center gap-2">
+            <Wallet className="w-6 h-6 text-[#60a5fa]" />
             {accessibleBrokers.length === 1
               ? `${accessibleBrokers[0].name}`
               : 'Broker Integration Vault'}
           </h1>
-          <p className="text-sm text-slate-400 mt-1">
-            Connect your private API keys. Credentials and account balances remain strictly isolated per access code.
+          <p className="text-sm text-zinc-400 mt-1">
+            Connect private Indian broker API credentials. Keys and balances stay isolated per access code.
           </p>
         </div>
 
@@ -488,59 +488,59 @@ export default function BrokersPage() {
           {connectedBroker && accessibleBrokers.length > 1 && (
             <button
               onClick={() => setShowAllBrokers(!showAllBrokers)}
-              className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-bold transition-all shadow-sm"
+              className="px-3 py-2 rounded-lg bg-[#0c1018] hover:bg-[#141c2c] text-zinc-200 border border-[#222c42] text-xs font-mono font-bold transition-all"
             >
-              {showAllBrokers ? 'Show Connected Only' : `View All Licensed Brokers (${accessibleBrokers.length})`}
+              {showAllBrokers ? 'SHOW CONNECTED ONLY' : `VIEW ALL BROKERS (${accessibleBrokers.length})`}
             </button>
           )}
 
-          <div className="flex items-center gap-2 bg-slate-900 px-3.5 py-2 rounded-xl border border-slate-800 shrink-0 text-xs">
-            <Key className="w-3.5 h-3.5 text-cyan-400" />
-            <span className="font-mono text-slate-300 font-semibold">{userToken || 'USER'}</span>
+          <div className="flex items-center gap-2 bg-[#07090f] px-3.5 py-2 rounded-lg border border-[#1b2232] shrink-0 text-xs">
+            <Key className="w-3.5 h-3.5 text-[#ffb020]" />
+            <span className="font-mono text-zinc-200 font-bold">{userToken || 'USER'}</span>
           </div>
         </div>
       </div>
 
-      {/* Server IP Whitelisting Box (filtered strictly by licensed brokers) */}
+      {/* Server IP Whitelisting Box */}
       {showDhanSetup && (
-        <div className="p-5 rounded-2xl bg-gradient-to-r from-slate-900 via-cyan-950/20 to-slate-900 border border-slate-800 shadow-xl space-y-3">
+        <div className="p-5 rounded-xl bg-[#07090f] border border-[#2962ff]/40 shadow-xl space-y-3">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center text-cyan-400 shrink-0">
+              <div className="w-9 h-9 rounded-lg bg-[#2962ff]/15 border border-[#2962ff]/40 flex items-center justify-center text-[#60a5fa] shrink-0">
                 <Shield className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="text-sm font-bold text-white flex items-center gap-2 flex-wrap">
+                <h3 className="text-sm font-black text-white flex items-center gap-2 flex-wrap">
                   <span>API IP Whitelisting Telemetry</span>
-                  <span className="text-[10px] font-mono font-bold bg-cyan-500/20 text-cyan-300 px-2 py-0.5 rounded border border-cyan-500/30">
+                  <span className="text-[10px] font-mono font-black bg-[#ffb020]/15 text-[#ffb020] px-2 py-0.5 rounded border border-[#ffb020]/40">
                     PRIVATE ISOLATED VAULT
                   </span>
                 </h3>
-                <p className="text-xs text-slate-400 mt-0.5">
-                  Whitelist this server outbound IP in your exchange settings if IP binding is enabled.
+                <p className="text-xs text-zinc-400 mt-0.5">
+                  Whitelist this server outbound IP in your broker settings if IP binding is enabled.
                 </p>
               </div>
             </div>
 
             <div className="flex items-center gap-2 self-start sm:self-auto">
-              <div className="px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-800 font-mono text-xs text-slate-200 flex items-center gap-2">
-                <span className="text-slate-500 text-[10px]">Server IP:</span>
-                <span className="text-emerald-400 font-bold">{serverIp}</span>
+              <div className="px-3 py-1.5 rounded-lg bg-[#030508] border border-[#222c42] font-mono text-xs text-zinc-200 flex items-center gap-2">
+                <span className="text-zinc-500 text-[10px]">SERVER IP:</span>
+                <span className="text-[#00e676] font-bold">{serverIp}</span>
               </div>
               <button
                 type="button"
                 onClick={() => handleCopyIp(serverIp)}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 font-bold text-xs border border-cyan-500/40 transition-all active:scale-95 shadow"
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#2962ff] hover:bg-blue-500 text-white font-mono font-bold text-xs transition-all active:scale-95 shadow-[0_0_16px_rgba(41,98,255,0.4)]"
               >
                 {copiedIp ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                <span>{copiedIp ? 'Copied!' : 'Copy IP'}</span>
+                <span>{copiedIp ? 'COPIED!' : 'COPY IP'}</span>
               </button>
             </div>
           </div>
 
-          <div className="p-3.5 rounded-xl bg-slate-950/70 border border-slate-850 text-[11px] text-slate-400 space-y-1.5">
-            <div className="text-slate-300 font-semibold flex items-center gap-1.5">
-              <HelpCircle className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+          <div className="p-3.5 rounded-lg bg-[#030508] border border-[#1b2232] text-[11px] text-zinc-400 space-y-1.5">
+            <div className="text-zinc-200 font-semibold flex items-center gap-1.5">
+              <HelpCircle className="w-3.5 h-3.5 text-[#60a5fa] shrink-0" />
               <span>API Setup Instructions:</span>
             </div>
             {showDhanSetup && (
@@ -553,7 +553,7 @@ export default function BrokersPage() {
       )}
 
       {/* Broker Cards */}
-      <div className="space-y-6">
+      <div className="space-y-5">
         {displayedBrokers.map((broker) => {
           const status = testStatus[broker.id];
           const orderStat = orderStatus[broker.id];
@@ -561,78 +561,78 @@ export default function BrokersPage() {
 
           if (isConnected) {
             return (
-              <div key={broker.id} className="p-6 rounded-2xl bg-gradient-to-br from-slate-900 via-emerald-950/20 to-slate-900 border-2 border-emerald-500/60 shadow-2xl space-y-6">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-800">
+              <div key={broker.id} className="p-6 rounded-xl bg-[#07090f] border-2 border-[#00e676]/70 shadow-[0_0_28px_-8px_rgba(0,230,118,0.3)] space-y-6">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[#1b2232]">
                   <div className="flex items-center gap-3">
-                    <div className="w-12 h-12 rounded-xl bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-emerald-400 shrink-0">
+                    <div className="w-12 h-12 rounded-xl bg-[#00e676]/15 border border-[#00e676]/40 flex items-center justify-center text-[#00e676] shrink-0">
                       <Wallet className="w-6 h-6" />
                     </div>
                     <div>
-                      <h2 className="text-xl font-bold text-white">{broker.name}</h2>
-                      <span className="text-xs text-slate-400">{broker.badge}</span>
+                      <h2 className="text-xl font-black text-white">{broker.name}</h2>
+                      <span className="text-xs font-mono text-zinc-400">{broker.badge}</span>
                     </div>
                   </div>
 
                   <div className="flex items-center gap-2.5 flex-wrap">
-                    <div className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/50 text-xs sm:text-sm font-black shadow-lg shadow-emerald-500/20">
-                      <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span>
+                    <div className="flex items-center gap-2 px-3.5 py-2 rounded-lg bg-[#00e676]/15 text-[#00e676] border border-[#00e676]/50 text-xs font-mono font-black">
+                      <span className="w-2 h-2 rounded-full bg-[#00e676] animate-pulse shadow-[0_0_8px_#00e676]"></span>
                       CONNECTED (LIVE)
                     </div>
 
                     <button
                       onClick={() => testConnection(broker.id)}
                       disabled={testingBroker === broker.id}
-                      className="flex items-center gap-1.5 text-xs text-slate-300 hover:text-emerald-400 px-3 py-2 rounded-lg bg-slate-800/80 hover:bg-slate-800 border border-slate-700 transition-all disabled:opacity-50"
+                      className="flex items-center gap-1.5 text-xs font-mono font-bold text-zinc-200 hover:text-white px-3 py-2 rounded-lg bg-[#0c1018] hover:bg-[#141c2c] border border-[#222c42] transition-all disabled:opacity-50"
                     >
-                      <RefreshCw className={`w-3.5 h-3.5 ${testingBroker === broker.id ? 'animate-spin text-emerald-400' : 'text-slate-400'}`} />
-                      <span>{testingBroker === broker.id ? 'Syncing...' : 'Sync Balance'}</span>
+                      <RefreshCw className={`w-3.5 h-3.5 ${testingBroker === broker.id ? 'animate-spin text-[#00e676]' : 'text-zinc-400'}`} />
+                      <span>{testingBroker === broker.id ? 'SYNCING...' : 'SYNC BALANCE'}</span>
                     </button>
 
                     <button
                       onClick={() => handleDisconnectBroker(broker.id)}
-                      className="text-xs text-slate-400 hover:text-rose-400 px-3 py-2 rounded-lg bg-slate-800/80 border border-slate-700 transition-colors"
+                      className="text-xs font-mono font-bold text-zinc-400 hover:text-[#ff3b5c] px-3 py-2 rounded-lg bg-[#0c1018] border border-[#222c42] transition-colors"
                     >
-                      Disconnect
+                      DISCONNECT
                     </button>
                   </div>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   {/* Verified Balance */}
-                  <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-1">
-                    <span className="text-[11px] font-semibold tracking-wider text-slate-400 uppercase">
+                  <div className="p-4 rounded-xl bg-[#030508] border border-[#1b2232] space-y-1">
+                    <span className="text-[11px] font-mono font-bold tracking-wider text-zinc-400 uppercase">
                       Live Account Balance ({status.currency || 'INR'})
                     </span>
-                    <div className="text-2xl font-black text-emerald-400 font-mono">
+                    <div className="text-2xl font-black text-[#00e676] font-mono">
                       {status.balanceDisplay || (status.balance !== undefined
                         ? `₹${Number(status.balance).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${status.currency || 'INR'}`
                         : '₹0.00 INR')}
                     </div>
-                    <span className="text-[11px] text-emerald-400/80 flex items-center gap-1">
-                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                      Auto-syncing isolated account margin every 15s
+                    <span className="text-[11px] text-[#00e676]/80 flex items-center gap-1 font-mono">
+                      <CheckCircle2 className="w-3.5 h-3.5 text-[#00e676]" />
+                      Auto-syncing isolated margin every 15s
                     </span>
                   </div>
 
-                  {/* Asset-Appropriate Quick Verification Order */}
-                  <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-2.5">
+                  {/* Verification Order */}
+                  <div className="p-4 rounded-xl bg-[#030508] border border-[#1b2232] space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-semibold tracking-wider text-slate-400 uppercase">
-                        ⚡ Verify Execution ({broker.defaultLeverage}x)
+                      <span className="text-[11px] font-mono font-bold tracking-wider text-zinc-400 uppercase">
+                        Verify Execution ({broker.defaultLeverage}x)
                       </span>
                       <button
                         type="button"
                         onClick={() => setPaperModeOrder(!paperModeOrder)}
-                        className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded border transition-all ${
+                        className={`text-[10px] font-mono font-black px-2 py-0.5 rounded border transition-all ${
                           paperModeOrder
-                            ? 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30'
-                            : 'bg-rose-500/20 text-rose-300 border-rose-500/40'
+                            ? 'bg-[#2962ff]/15 text-[#60a5fa] border-[#2962ff]/50'
+                            : 'bg-[#ff3b5c]/20 text-[#ff3b5c] border-[#ff3b5c]/50'
                         }`}
                       >
                         {paperModeOrder ? 'PAPER MODE (SAFE)' : 'LIVE MONEY'}
                       </button>
                     </div>
-                    <p className="text-[11px] text-slate-400">
+                    <p className="text-[11px] text-zinc-400">
                       Test order routing on {broker.name} ({broker.defaultQty} min unit):
                     </p>
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-0.5">
@@ -641,7 +641,7 @@ export default function BrokersPage() {
                           key={sym}
                           onClick={() => fireDirectOrder(broker, sym)}
                           disabled={firingOrder === broker.id}
-                          className="py-2 px-1.5 text-[11px] font-black rounded-lg transition-all shadow bg-amber-500 hover:bg-amber-400 text-slate-950 disabled:opacity-50 text-center active:scale-95"
+                          className="py-2 px-1.5 text-[11px] font-mono font-black rounded-lg transition-all bg-[#ffb020] hover:bg-amber-400 text-black disabled:opacity-50 text-center active:scale-95"
                         >
                           {sym}
                         </button>
@@ -651,10 +651,10 @@ export default function BrokersPage() {
                 </div>
 
                 {orderStat && (
-                  <div className={`p-3 rounded-xl border text-xs font-semibold ${
+                  <div className={`p-3 rounded-lg border text-xs font-mono font-bold ${
                     orderStat.success
-                      ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30'
-                      : 'bg-rose-500/10 text-rose-400 border-rose-500/30'
+                      ? 'bg-[#00e676]/10 text-[#00e676] border-[#00e676]/40'
+                      : 'bg-[#ff3b5c]/10 text-[#ff3b5c] border-[#ff3b5c]/40'
                   }`}>
                     Result: {orderStat.message}
                   </div>
@@ -664,26 +664,26 @@ export default function BrokersPage() {
           }
 
           return (
-            <div key={broker.id} className="p-6 rounded-2xl bg-slate-900 border border-slate-800 space-y-4 shadow-xl">
+            <div key={broker.id} className="p-6 rounded-xl bg-[#07090f] border border-[#1b2232] hover:border-[#2a3650] space-y-4 shadow-xl transition-colors">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="text-lg font-bold text-white">{broker.name}</h2>
-                    <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700">
+                    <h2 className="text-lg font-black text-white">{broker.name}</h2>
+                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#0c1018] text-zinc-300 border border-[#222c42]">
                       {broker.badge}
                     </span>
-                    <span className="px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-slate-800/80 text-slate-400 border border-slate-700/60">
+                    <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-[#030508] text-zinc-500 border border-[#1b2232]">
                       NOT CONNECTED
                     </span>
                   </div>
-                  <p className="text-xs text-slate-400 mt-1">{broker.title}</p>
+                  <p className="text-xs text-zinc-400 mt-1">{broker.title}</p>
                 </div>
 
                 <a
                   href={broker.docsUrl}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-1 text-xs text-emerald-400 hover:underline"
+                  className="inline-flex items-center gap-1 text-xs font-mono font-bold text-[#60a5fa] hover:underline"
                 >
                   API Docs <ExternalLink className="w-3 h-3" />
                 </a>
@@ -692,33 +692,33 @@ export default function BrokersPage() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
                 {broker.fields.map((field) => (
                   <div key={field.key} className="space-y-1.5">
-                    <label className="text-xs font-medium text-slate-300">{field.label}</label>
+                    <label className="text-xs font-semibold text-zinc-300">{field.label}</label>
                     <input
                       type={field.isSecret ? 'password' : 'text'}
                       value={credentials[broker.id]?.[field.key] || ''}
                       onChange={(e) => updateCred(broker.id, field.key, e.target.value)}
                       placeholder={field.placeholder}
-                      className="w-full px-3.5 py-2.5 sm:py-2 text-sm sm:text-xs rounded-xl bg-slate-950 border border-slate-800 text-slate-100 placeholder-slate-600 focus:outline-none focus:border-emerald-500 font-mono"
+                      className="w-full px-3.5 py-2.5 sm:py-2 text-sm sm:text-xs rounded-lg bg-[#030508] border border-[#222c42] text-zinc-100 placeholder-zinc-600 focus:outline-none focus:border-[#2962ff] font-mono"
                     />
                   </div>
                 ))}
               </div>
 
               {broker.note && (
-                <p className="text-[11px] text-slate-400 flex items-start gap-1.5 bg-slate-950/40 p-2.5 rounded-lg border border-slate-800/60">
-                  <HelpCircle className="w-3.5 h-3.5 text-cyan-400 shrink-0 mt-0.5" />
+                <p className="text-[11px] text-zinc-400 flex items-start gap-1.5 bg-[#030508] p-2.5 rounded-lg border border-[#1b2232]">
+                  <HelpCircle className="w-3.5 h-3.5 text-[#ffb020] shrink-0 mt-0.5" />
                   <span>{broker.note}</span>
                 </p>
               )}
 
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-slate-800/80">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-[#161c2a]">
                 <button
                   onClick={() => testConnection(broker.id)}
                   disabled={testingBroker === broker.id}
-                  className="w-full sm:w-auto flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 text-xs font-bold transition-all shadow-lg shadow-emerald-500/20 disabled:opacity-50"
+                  className="w-full sm:w-auto flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg bg-[#2962ff] hover:bg-blue-500 text-white text-xs font-mono font-black transition-all shadow-[0_0_20px_rgba(41,98,255,0.4)] disabled:opacity-50"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${testingBroker === broker.id ? 'animate-spin' : ''}`} />
-                  {testingBroker === broker.id ? 'Connecting to Broker...' : 'Connect & Verify Account'}
+                  {testingBroker === broker.id ? 'CONNECTING...' : 'CONNECT & VERIFY ACCOUNT'}
                 </button>
               </div>
 

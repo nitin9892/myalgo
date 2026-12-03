@@ -10,14 +10,25 @@ module.exports = {
     extend: {
       colors: {
         slate: {
-          850: '#161e2e',
+          850: '#0d121d',
+        },
+        terminal: {
+          void: '#020305',
+          panel: '#07090f',
+          surface: '#0c1018',
+          elevated: '#111723',
+          line: '#1b2232',
+          blue: '#2962ff',
+          bull: '#00e676',
+          bear: '#ff3b5c',
+          gold: '#ffb020',
         },
         brand: {
-          50: '#f0fdf4',
-          100: '#dcfce7',
-          500: '#22c55e',
-          600: '#16a34a',
-          700: '#15803d',
+          50: '#eff6ff',
+          100: '#dbeafe',
+          500: '#2962ff',
+          600: '#1e4fd8',
+          700: '#1d4ed8',
         },
       },
     },

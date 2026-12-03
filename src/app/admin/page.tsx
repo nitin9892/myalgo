@@ -581,14 +581,14 @@ export default function AdminPage() {
             <button
               type="submit"
               disabled={loggingIn}
-              className="w-full py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-600 text-slate-950 font-bold text-sm transition-all shadow-lg shadow-cyan-500/20 disabled:opacity-50 flex items-center justify-center gap-2"
+              className="w-full py-2.5 rounded-xl bg-[#2962ff] hover:bg-blue-500 text-white font-black text-sm transition-all shadow-[0_0_24px_rgba(41,98,255,0.45)] disabled:opacity-50 flex items-center justify-center gap-2"
             >
               {loggingIn ? 'Authenticating...' : 'Sign In as Admin'}
             </button>
           </form>
 
           <div className="text-center pt-2">
-            <Link href="/" className="text-xs text-slate-400 hover:text-white">
+            <Link href="/" className="text-xs text-zinc-400 hover:text-white">
               &larr; Back to Trading Terminal
             </Link>
           </div>
@@ -601,46 +601,46 @@ export default function AdminPage() {
   return (
     <div className="max-w-6xl mx-auto space-y-8">
       {/* Top Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-slate-800">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-[#1b2232]">
         <div>
           <div className="flex items-center gap-2">
-            <ShieldCheck className="w-6 h-6 text-cyan-400" />
-            <h1 className="text-2xl font-bold text-white">Master Admin Portal</h1>
+            <ShieldCheck className="w-6 h-6 text-[#ffb020]" />
+            <h1 className="text-2xl font-black text-white">AI Quant India • Master Admin Desk</h1>
           </div>
-          <p className="text-xs text-slate-400 mt-1">
-            Logged in as <span className="text-cyan-400 font-semibold">{adminEmail}</span>. Full authority over trader access codes and real market backtesting.
+          <p className="text-xs text-zinc-400 mt-1">
+            Logged in as <span className="text-[#60a5fa] font-mono font-bold">{adminEmail}</span>. Full governance over SaaS access tokens, client ledger &amp; NSE backtesting.
           </p>
         </div>
 
         <div className="flex items-center gap-3">
           <Link
             href="/"
-            className="px-3.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold border border-slate-700"
+            className="px-3.5 py-1.5 rounded-lg bg-[#0c1018] hover:bg-[#141c2c] text-zinc-200 text-xs font-mono font-bold border border-[#222c42]"
           >
-            Open Terminal &rarr;
+            OPEN TERMINAL &rarr;
           </Link>
           <button
             onClick={handleAdminLogout}
-            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 text-xs font-semibold border border-rose-500/20"
+            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#ff3b5c]/15 hover:bg-[#ff3b5c] text-[#ff6b84] hover:text-white text-xs font-mono font-bold border border-[#ff3b5c]/40 transition-colors"
           >
-            <LogOut className="w-3.5 h-3.5" /> Sign Out
+            <LogOut className="w-3.5 h-3.5" /> SIGN OUT
           </button>
         </div>
       </div>
 
       {/* Admin Feature Navigation Tabs */}
-      <div className="flex items-center gap-3 border-b border-slate-800 pb-3 flex-wrap">
+      <div className="flex items-center gap-3 border-b border-[#1b2232] pb-3 flex-wrap">
         <button
           type="button"
           onClick={() => setActiveTab('TOKENS')}
-          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-all ${
+          className={`flex items-center gap-2 px-4 py-2.5 rounded-lg text-xs font-mono font-bold transition-all ${
             activeTab === 'TOKENS'
-              ? 'bg-cyan-500 text-slate-950 shadow-lg shadow-cyan-500/20 font-black'
-              : 'text-slate-400 hover:text-white hover:bg-slate-900 border border-slate-800'
+              ? 'bg-[#2962ff] text-white shadow-[0_0_20px_rgba(41,98,255,0.45)] font-black'
+              : 'text-zinc-400 hover:text-white hover:bg-[#07090f] border border-[#1b2232]'
           }`}
         >
           <Key className="w-4 h-4" />
-          <span>Access Code Command Center</span>
+          <span>ACCESS CODE COMMAND CENTER</span>
         </button>
 
         <button
@@ -649,16 +649,16 @@ export default function AdminPage() {
             setActiveTab('COMMISSIONS');
             fetchCommissions();
           }}
-          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-all ${
+          className={`flex items-center gap-2 px-4 py-2.5 rounded-lg text-xs font-mono font-bold transition-all ${
             activeTab === 'COMMISSIONS'
-              ? 'bg-gradient-to-r from-emerald-500 to-teal-400 text-slate-950 shadow-lg shadow-emerald-500/20 font-black'
-              : 'text-slate-400 hover:text-white hover:bg-slate-900 border border-slate-800'
+              ? 'bg-[#00e676] text-black shadow-[0_0_20px_rgba(0,230,118,0.4)] font-black'
+              : 'text-zinc-400 hover:text-white hover:bg-[#07090f] border border-[#1b2232]'
           }`}
         >
           <DollarSign className="w-4 h-4" />
-          <span>Client Earnings & Commissions</span>
+          <span>CLIENT EARNINGS &amp; COMMISSIONS</span>
           {commissionSummary && commissionSummary.totalPendingCommission > 0 && (
-            <span className="text-[10px] bg-slate-950 text-emerald-400 font-mono font-bold px-2 py-0.5 rounded-full border border-emerald-500/40">
+            <span className="text-[10px] bg-black/80 text-[#00e676] font-mono font-black px-2 py-0.5 rounded border border-[#00e676]/50">
               ₹{commissionSummary.totalPendingCommission.toLocaleString('en-IN')} Due
             </span>
           )}
@@ -667,16 +667,16 @@ export default function AdminPage() {
         <button
           type="button"
           onClick={() => setActiveTab('BACKTEST')}
-          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-all ${
+          className={`flex items-center gap-2 px-4 py-2.5 rounded-lg text-xs font-mono font-bold transition-all ${
             activeTab === 'BACKTEST'
-              ? 'bg-gradient-to-r from-emerald-500 to-cyan-500 text-slate-950 shadow-lg shadow-emerald-500/20 font-black'
-              : 'text-slate-400 hover:text-white hover:bg-slate-900 border border-slate-800'
+              ? 'bg-[#ffb020] text-black shadow-[0_0_20px_rgba(255,176,32,0.4)] font-black'
+              : 'text-zinc-400 hover:text-white hover:bg-[#07090f] border border-[#1b2232]'
           }`}
         >
           <TrendingUp className="w-4 h-4" />
-          <span>Real Market Backtesting</span>
-          <span className="text-[10px] bg-slate-950/80 px-2 py-0.5 rounded text-emerald-400 border border-emerald-500/30 font-mono font-bold">
-            Admin Only
+          <span>NSE QUANT BACKTEST LAB</span>
+          <span className="text-[10px] bg-black/80 px-2 py-0.5 rounded text-[#ffb020] border border-[#ffb020]/40 font-mono font-bold">
+            ADMIN
           </span>
         </button>
       </div>

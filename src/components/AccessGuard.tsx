@@ -148,8 +148,8 @@ export function AccessGuard({ children }: { children: React.ReactNode }) {
   // While checking initial state, show a clean loader
   if (isUnlocked === null) {
     return (
-      <div className="min-h-screen bg-slate-950 flex items-center justify-center">
-        <div className="w-8 h-8 border-2 border-emerald-500 border-t-transparent rounded-full animate-spin"></div>
+      <div className="min-h-screen bg-[#020305] flex items-center justify-center">
+        <div className="w-8 h-8 border-2 border-[#2962ff] border-t-transparent rounded-full animate-spin"></div>
       </div>
     );
   }
@@ -161,28 +161,34 @@ export function AccessGuard({ children }: { children: React.ReactNode }) {
 
   // Access Lock Screen
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col items-center justify-center p-4 relative overflow-hidden">
-      {/* Background Glow */}
-      <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-96 h-96 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none"></div>
+    <div className="min-h-screen bg-[#020305] bg-terminal-grid text-zinc-100 flex flex-col items-center justify-center p-4 relative overflow-hidden">
+      {/* Subtle Pro Trader Radial Auras */}
+      <div className="absolute top-1/3 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[28rem] h-[28rem] bg-[#2962ff]/12 rounded-full blur-3xl pointer-events-none"></div>
+      <div className="absolute bottom-1/4 right-1/3 w-72 h-72 bg-[#ffb020]/8 rounded-full blur-3xl pointer-events-none"></div>
 
-      <div className="max-w-md w-full bg-slate-900/95 border border-slate-800 rounded-3xl p-7 sm:p-8 shadow-2xl relative backdrop-blur-xl space-y-6">
+      <div className="max-w-md w-full bg-[#07090f]/95 border border-[#1f293d] rounded-2xl p-7 sm:p-8 shadow-[0_24px_60px_-12px_rgba(0,0,0,0.95)] relative backdrop-blur-xl space-y-6 overflow-hidden">
+        <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-[#2962ff] via-[#ffb020] to-[#00e676]" />
+
         {/* Header */}
-        <div className="text-center space-y-2">
-          <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-emerald-500 to-teal-400 mx-auto flex items-center justify-center shadow-lg shadow-emerald-500/20 mb-3">
-            <Lock className="w-7 h-7 text-slate-950" />
+        <div className="text-center space-y-2 pt-1">
+          <div className="w-14 h-14 rounded-xl bg-[#2962ff] mx-auto flex items-center justify-center shadow-[0_0_28px_rgba(41,98,255,0.5)] border border-blue-400/40 mb-3">
+            <Lock className="w-7 h-7 text-white" />
           </div>
-          <h1 className="text-2xl font-bold tracking-tight text-white">
-            MyAlgo Private Terminal
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded bg-[#ffb020]/15 border border-[#ffb020]/40 text-[#ffb020] text-[10px] font-mono font-black tracking-wider">
+            INSTITUTIONAL NSE / BSE TERMINAL
+          </div>
+          <h1 className="text-2xl font-black tracking-tight text-white">
+            AI Quant India Access Gate
           </h1>
-          <p className="text-xs text-slate-400">
-            Automated trading terminal is access-restricted. Please enter your authorized Access Code to proceed.
+          <p className="text-xs text-zinc-400">
+            10-Agent AI Trading Desk is access-controlled. Enter your licensed Access Code to unlock execution.
           </p>
         </div>
 
         {/* Revocation Warning Alert if administrator disabled the token */}
         {error && (
-          <div className="p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex items-start gap-2.5 shadow-md">
-            <AlertTriangle className="w-5 h-5 text-rose-400 shrink-0 mt-0.5 animate-pulse" />
+          <div className="p-3.5 rounded-xl bg-[#ff3b5c]/10 border border-[#ff3b5c]/40 text-rose-300 text-xs flex items-start gap-2.5 shadow-md">
+            <AlertTriangle className="w-5 h-5 text-[#ff3b5c] shrink-0 mt-0.5 animate-pulse" />
             <div>
               <p className="font-bold text-white">Access Notice</p>
               <p className="mt-0.5 text-rose-300 leading-relaxed">{error}</p>
@@ -193,15 +199,15 @@ export function AccessGuard({ children }: { children: React.ReactNode }) {
         {/* Input Form */}
         <form onSubmit={handleUnlock} className="space-y-4">
           <div className="space-y-1.5">
-            <label className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
-              <KeyRound className="w-3.5 h-3.5 text-emerald-400" /> Enter Access Code
+            <label className="text-xs font-mono font-bold text-zinc-300 flex items-center gap-1.5">
+              <KeyRound className="w-3.5 h-3.5 text-[#ffb020]" /> LICENSED ACCESS CODE
             </label>
             <input
               type="text"
               value={accessCode}
               onChange={(e) => setAccessCode(e.target.value.toUpperCase())}
               placeholder="e.g. VIP-ACCESS-2026"
-              className="w-full px-4 py-3 rounded-xl bg-slate-950 border border-slate-800 text-white placeholder-slate-600 font-mono tracking-wider text-center text-sm focus:outline-none focus:border-emerald-500 transition-colors uppercase"
+              className="w-full px-4 py-3 rounded-xl bg-[#030508] border border-[#222c42] text-white placeholder-zinc-600 font-mono tracking-widest text-center text-sm focus:outline-none focus:border-[#2962ff] focus:ring-1 focus:ring-[#2962ff] transition-colors uppercase"
               autoFocus
             />
           </div>
@@ -209,25 +215,25 @@ export function AccessGuard({ children }: { children: React.ReactNode }) {
           <button
             type="submit"
             disabled={loading}
-            className="w-full py-3.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-400 hover:from-emerald-400 hover:to-teal-300 text-slate-950 font-black text-sm tracking-wide transition-all shadow-lg shadow-emerald-500/20 flex items-center justify-center gap-2 disabled:opacity-50 active:scale-98"
+            className="w-full py-3.5 rounded-xl bg-[#2962ff] hover:bg-blue-500 text-white font-black text-sm tracking-wide transition-all shadow-[0_0_24px_rgba(41,98,255,0.45)] flex items-center justify-center gap-2 disabled:opacity-50 active:scale-98"
           >
             {loading ? (
               <span className="flex items-center gap-2">
-                <span className="w-4 h-4 border-2 border-slate-950 border-t-transparent rounded-full animate-spin"></span>
-                Verifying Code...
+                <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></span>
+                VERIFYING ACCESS...
               </span>
             ) : (
               <>
-                Unlock Terminal <ArrowRight className="w-4 h-4" />
+                UNLOCK TRADING DESK <ArrowRight className="w-4 h-4" />
               </>
             )}
           </button>
         </form>
 
         {/* Footer Support Info */}
-        <div className="pt-4 border-t border-slate-800/80 flex items-center justify-between text-xs text-slate-500">
-          <span>Need an access code? Contact your administrator.</span>
-          <span className="font-mono text-[10px] text-slate-600">ENCRYPTED VAULT</span>
+        <div className="pt-4 border-t border-[#1b2232] flex items-center justify-between text-xs text-zinc-500">
+          <span>Contact desk admin for access keys.</span>
+          <span className="font-mono text-[10px] text-[#00e676] font-bold">VAULT ENCRYPTED</span>
         </div>
       </div>
     </div>
