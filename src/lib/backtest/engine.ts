@@ -100,8 +100,28 @@ export function normalizeSymbol(raw: string): {
   if (s === 'NIFTY' || s === 'NIFTY50') {
     return { deltaSym: s, binanceSym: '', coinbaseSym: '', yahooSym: '^NSEI', isCrypto: false };
   }
-  if (s === 'BANKNIFTY') {
+  if (s === 'BANKNIFTY' || s === 'NIFTYBANK') {
     return { deltaSym: s, binanceSym: '', coinbaseSym: '', yahooSym: '^NSEBANK', isCrypto: false };
+  }
+  if (s === 'FINNIFTY' || s === 'NIFTYFIN') {
+    return { deltaSym: s, binanceSym: '', coinbaseSym: '', yahooSym: 'NIFTY_FIN_SERVICE.NS', isCrypto: false };
+  }
+  if (s === 'INDIAVIX' || s === 'VIX') {
+    return { deltaSym: s, binanceSym: '', coinbaseSym: '', yahooSym: '^INDIAVIX', isCrypto: false };
+  }
+  const nseStocks = [
+    'RELIANCE', 'TCS', 'HDFCBANK', 'INFY', 'ICICIBANK', 'SBIN', 'BHARTIARTL',
+    'ITC', 'KOTAKBANK', 'LT', 'AXISBANK', 'TATAMOTORS', 'BAJFINANCE', 'MARUTI',
+    'WIPRO', 'SUNPHARMA', 'HCLTECH', 'ADANIENT', 'TATASTEEL', 'NTPC',
+  ];
+  if (nseStocks.includes(s) || s.endsWith('.NS') || s.endsWith('.BO')) {
+    return {
+      deltaSym: s.replace('.NS', '').replace('.BO', ''),
+      binanceSym: '',
+      coinbaseSym: '',
+      yahooSym: s.includes('.') ? s : `${s}.NS`,
+      isCrypto: false,
+    };
   }
   return {
     deltaSym: s,

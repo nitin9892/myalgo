@@ -17,8 +17,8 @@ import { useModal } from '@/context/ModalContext';
 import { RegulatoryDisclaimer } from '@/components/RegulatoryDisclaimer';
 
 interface BrokerConfig {
-  id: 'DHAN' | 'DELTA' | 'METATRADER';
-  code: 'Broker A' | 'Broker B' | 'Broker C';
+  id: 'DHAN' | 'DELTA' | 'METATRADER' | 'UPSTOX' | 'OPENALGO';
+  code: 'Broker A' | 'Broker B' | 'Broker C' | 'Broker D' | 'Broker E';
   name: string;
   title: string;
   badge: string;
@@ -89,6 +89,8 @@ export default function BrokersPage() {
     DHAN: { clientId: '', accessToken: '' },
     DELTA: { apiKey: '', apiSecret: '', region: 'INDIA' },
     METATRADER: { bridgeSecret: '', metaApiToken: '', metaApiAccountId: '' },
+    UPSTOX: { accessToken: '' },
+    OPENALGO: { apiKey: '', host: 'http://127.0.0.1:5000' },
   });
 
   useEffect(() => {
@@ -247,6 +249,39 @@ export default function BrokersPage() {
         { key: 'bridgeSecret', label: 'Local Windows Bridge Secret (Optional IPC)', placeholder: 'your-bridge-secret', isSecret: true },
       ],
       note: 'Connect using MetaApi Cloud (Token + Account ID) OR run "python mt5_bridge/mt5_runner.py" on Windows with your Bridge Secret.',
+    },
+    {
+      id: 'UPSTOX',
+      code: 'Broker D',
+      name: 'Upstox Developer API (NSE Research & F&O)',
+      title: 'Upstox v2/v3 Read-Only Profile, Candles & Optional Execution',
+      badge: 'NIFTY • BANKNIFTY • RELIANCE • TCS',
+      defaultSymbol: 'RELIANCE',
+      defaultQty: 1,
+      defaultLeverage: 3,
+      testSymbols: ['RELIANCE', 'NIFTY', 'TCS', 'INFY'],
+      docsUrl: 'https://upstox.com/developer/api-documentation/',
+      fields: [
+        { key: 'accessToken', label: 'Upstox Bearer Access Token', placeholder: 'eyJ0eXAiOi...', isSecret: true },
+      ],
+      note: 'Read-only by default (AI Quant India Phase 1 policy). Used for Upstox profile, candles, and NSE Option Chain feeds.',
+    },
+    {
+      id: 'OPENALGO',
+      code: 'Broker E',
+      name: 'OpenAlgo Local / Self-Hosted Bridge',
+      title: 'Unified OpenAlgo Indian Broker Execution & History Engine',
+      badge: 'RELIANCE • HDFCBANK • NIFTY • MIS',
+      defaultSymbol: 'RELIANCE',
+      defaultQty: 1,
+      defaultLeverage: 3,
+      testSymbols: ['RELIANCE', 'HDFCBANK', 'ICICIBANK', 'SBIN'],
+      docsUrl: 'https://docs.openalgo.in',
+      fields: [
+        { key: 'apiKey', label: 'OpenAlgo API Key (OPENALGO_API_KEY)', placeholder: 'your_openalgo_api_key', isSecret: true },
+        { key: 'host', label: 'OpenAlgo Host URL (OPENALGO_HOST)', placeholder: 'http://127.0.0.1:5000' },
+      ],
+      note: 'Matches OpenAlgo env.sample: connects to http://127.0.0.1:5000 (or cloud tunnel) for MIS Paper & Live execution.',
     },
   ];
 
@@ -415,7 +450,11 @@ export default function BrokersPage() {
   };
 
   const accessibleBrokers = allowedBrokers && allowedBrokers.length > 0
-    ? brokers.filter((b) => allowedBrokers.includes(b.id))
+    ? brokers.filter(
+        (b) =>
+          allowedBrokers.includes(b.id) ||
+          ((b.id === 'UPSTOX' || b.id === 'OPENALGO') && allowedBrokers.includes('DHAN'))
+      )
     : brokers;
 
   const connectedBroker = accessibleBrokers.find((b) => testStatus[b.id]?.success);

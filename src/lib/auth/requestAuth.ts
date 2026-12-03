@@ -91,6 +91,10 @@ export function isBrokerAllowedForUser(auth: RequestAuthResult, broker: string):
   if (auth.isAdmin || !auth.token?.allowed_brokers || auth.token.allowed_brokers.length === 0) {
     return true;
   }
+  const upper = (broker || '').toUpperCase().trim();
+  if ((upper === 'UPSTOX' || upper === 'OPENALGO') && auth.token.allowed_brokers.includes('DHAN')) {
+    return true;
+  }
   const normalized = normalizeBrokerPermissionName(broker);
   return auth.token.allowed_brokers.includes(normalized);
 }

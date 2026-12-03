@@ -2,6 +2,8 @@ import { IBrokerAdapter, BrokerType } from './types';
 import { DhanAdapter } from './dhan';
 import { DeltaAdapter } from './delta';
 import { MetaTraderAdapter } from './metatrader';
+import { UpstoxAdapter } from './upstox';
+import { OpenAlgoAdapter } from './openalgo';
 
 export function getBrokerAdapter(type: BrokerType, credentials?: any): IBrokerAdapter {
   switch (type) {
@@ -12,6 +14,10 @@ export function getBrokerAdapter(type: BrokerType, credentials?: any): IBrokerAd
       return new DeltaAdapter(credentials?.apiKey, credentials?.apiSecret, isIndia, credentials?.detectedBaseUrl);
     case 'METATRADER':
       return new MetaTraderAdapter(credentials?.bridgeSecret, credentials?.metaApiToken, credentials?.metaApiAccountId);
+    case 'UPSTOX':
+      return new UpstoxAdapter(credentials?.accessToken, credentials?.baseUrl, Boolean(credentials?.liveTradingEnabled));
+    case 'OPENALGO':
+      return new OpenAlgoAdapter(credentials?.apiKey, credentials?.host);
     default:
       throw new Error(`Unsupported broker type: ${type}`);
   }

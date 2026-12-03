@@ -1,0 +1,110 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { requireAuthorizedUser } from '@/lib/auth/requestAuth';
+import { fetchRealHistoricalCandles } from '@/lib/backtest/engine';
+import { fetchIndiaMarketSnapshot, fetchNseOptionChain } from '@/lib/india/nseData';
+import { fetchIndiaMarketNews } from '@/lib/india/newsFeed';
+import { runTenAgentCouncil } from '@/lib/india/agentsCouncil';
+import { getAdminSupabase } from '@/lib/supabase';
+
+async function handleCouncilRequest(request: NextRequest, body?: any) {
+  const auth = await requireAuthorizedUser(request, body);
+  if (!auth.authorized) {
+    return NextResponse.json(
+      { success: false, error: auth.error || 'Unauthorized access code.' },
+      { status: 401 }
+    );
+  }
+
+  const sp = request.nextUrl.searchParams;
+  const rawSymbol = String(body?.symbol || sp.get('symbol') || 'NIFTY').trim().toUpperCase();
+  const timeframe = String(body?.timeframe || sp.get('timeframe') || '5m');
+  const days = Math.max(5, Math.min(30, Number(body?.days || sp.get('days') || 15)));
+  const capital = Math.max(50_000, Number(body?.capital || sp.get('capital') || 500_000));
+  const riskPerTradePct = Math.max(0.1, Math.min(5, Number(body?.riskPerTradePct || sp.get('riskPerTradePct') || 0.5)));
+
+  const ocSymbol: 'NIFTY' | 'BANKNIFTY' | 'FINNIFTY' =
+    rawSymbol.includes('BANK') ? 'BANKNIFTY' : rawSymbol.includes('FIN') ? 'FINNIFTY' : 'NIFTY';
+
+  const [snapshot, candleFeed, news] = await Promise.all([
+    fetchIndiaMarketSnapshot(),
+    fetchRealHistoricalCandles(rawSymbol, timeframe, days),
+    fetchIndiaMarketNews(rawSymbol),
+  ]);
+
+  const spotHint =
+    ocSymbol === 'BANKNIFTY'
+      ? snapshot.bankNifty?.price
+      : snapshot.nifty?.price;
+  const vixHint = snapshot.indiaVix?.price;
+
+  const optionChain = await fetchNseOptionChain(ocSymbol, spotHint, vixHint);
+
+  const { decision, bestBacktest } = await runTenAgentCouncil({
+    symbol: rawSymbol,
+    candles: candleFeed.candles,
+    dataSource: candleFeed.source,
+    snapshot,
+    optionChain,
+    news,
+    capital,
+    riskPerTradePct,
+  });
+
+  // Persist immutable audit trail per user
+  try {
+    const supabase = getAdminSupabase();
+    await supabase.from('system_logs').insert({
+      level: decision.vetoedByRiskGuardian ? 'WARN' : 'INFO',
+      source: 'INDIA_COUNCIL',
+      message: `[UID:${auth.userId}] 10-Agent Council (${rawSymbol}): ${decision.action} | Score=${
+        decision.agents[9]?.scoreContribution ?? 0
+      } | Veto=${decision.vetoedByRiskGuardian}`,
+      metadata: {
+        auditId: decision.auditId,
+        userId: auth.userId,
+        symbol: rawSymbol,
+        action: decision.action,
+        regime: decision.regime,
+        vetoed: decision.vetoedByRiskGuardian,
+        confidence: decision.confidence,
+      },
+    });
+  } catch {}
+
+  return NextResponse.json({
+    success: true,
+    symbol: rawSymbol,
+    timeframe,
+    candleSource: candleFeed.source,
+    candleCount: candleFeed.candles.length,
+    candles: candleFeed.candles.slice(-100),
+    snapshot,
+    optionChain,
+    news,
+    decision,
+    bestBacktest,
+  });
+}
+
+export async function GET(request: NextRequest) {
+  try {
+    return await handleCouncilRequest(request);
+  } catch (err: any) {
+    return NextResponse.json(
+      { success: false, error: err?.message || 'Failed to execute 10-Agent Council' },
+      { status: 500 }
+    );
+  }
+}
+
+export async function POST(request: NextRequest) {
+  try {
+    const body = await request.json().catch(() => ({}));
+    return await handleCouncilRequest(request, body);
+  } catch (err: any) {
+    return NextResponse.json(
+      { success: false, error: err?.message || 'Failed to execute 10-Agent Council' },
+      { status: 500 }
+    );
+  }
+}

@@ -25,6 +25,7 @@ import { useTheme } from '@/context/ThemeContext';
 
 const navItems = [
   { name: 'Dashboard', href: '/', icon: LayoutDashboard },
+  { name: 'AI Quant India (NSE)', href: '/quant-india', icon: Cpu },
   { name: 'Live Chart', href: '/chart', icon: BarChart2 },
   { name: 'Forward Testing', href: '/forward-test', icon: PlayCircle },
   { name: 'Brokers & APIs', href: '/brokers', icon: Wallet },
