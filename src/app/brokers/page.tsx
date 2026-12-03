@@ -17,8 +17,8 @@ import { useModal } from '@/context/ModalContext';
 import { RegulatoryDisclaimer } from '@/components/RegulatoryDisclaimer';
 
 interface BrokerConfig {
-  id: 'DHAN' | 'DELTA' | 'METATRADER' | 'UPSTOX' | 'OPENALGO';
-  code: 'Broker A' | 'Broker B' | 'Broker C' | 'Broker D' | 'Broker E';
+  id: 'DHAN' | 'DELTA' | 'METATRADER' | 'UPSTOX' | 'OPENALGO' | 'ZERODHA' | 'ANGELONE';
+  code: 'Broker A' | 'Broker B' | 'Broker C' | 'Broker D' | 'Broker E' | 'Broker F' | 'Broker G';
   name: string;
   title: string;
   badge: string;
@@ -91,6 +91,8 @@ export default function BrokersPage() {
     METATRADER: { bridgeSecret: '', metaApiToken: '', metaApiAccountId: '' },
     UPSTOX: { accessToken: '' },
     OPENALGO: { apiKey: '', host: 'http://127.0.0.1:5000' },
+    ZERODHA: { apiKey: '', accessToken: '' },
+    ANGELONE: { apiKey: '', jwtToken: '' },
   });
 
   useEffect(() => {
@@ -283,6 +285,40 @@ export default function BrokersPage() {
       ],
       note: 'Matches OpenAlgo env.sample: connects to http://127.0.0.1:5000 (or cloud tunnel) for MIS Paper & Live execution.',
     },
+    {
+      id: 'ZERODHA',
+      code: 'Broker F',
+      name: 'Zerodha Kite Connect v3 (NSE Equity & F&O)',
+      title: 'Kite Connect API Execution & Live Margin Tracking',
+      badge: 'RELIANCE • NIFTY • BANKNIFTY • MIS',
+      defaultSymbol: 'RELIANCE',
+      defaultQty: 1,
+      defaultLeverage: 3,
+      testSymbols: ['RELIANCE', 'NIFTY', 'TCS', 'INFY'],
+      docsUrl: 'https://kite.trade/docs/connect/v3/',
+      fields: [
+        { key: 'apiKey', label: 'Kite Connect API Key', placeholder: 'kite-api-key', isSecret: true },
+        { key: 'accessToken', label: 'Kite Daily Access Token', placeholder: 'daily-request-token-session', isSecret: true },
+      ],
+      note: 'Paper-first safety locked by default unless LIVE_TRADING_ENABLED=true and SEBI/exchange approvals are active.',
+    },
+    {
+      id: 'ANGELONE',
+      code: 'Broker G',
+      name: 'Angel One SmartAPI (NSE Direct)',
+      title: 'Angel One SmartAPI Institutional Bridge',
+      badge: 'RELIANCE • SBIN • NIFTY • F&O',
+      defaultSymbol: 'RELIANCE',
+      defaultQty: 1,
+      defaultLeverage: 3,
+      testSymbols: ['RELIANCE', 'SBIN', 'HDFCBANK', 'INFY'],
+      docsUrl: 'https://smartapi.angelbroking.com/docs',
+      fields: [
+        { key: 'apiKey', label: 'SmartAPI X-PrivateKey', placeholder: 'smartapi-private-key', isSecret: true },
+        { key: 'jwtToken', label: 'SmartAPI JWT Bearer Token', placeholder: 'eyJhbGci...', isSecret: true },
+      ],
+      note: 'Requires SmartAPI session JWT token generated via TOTP auth.',
+    },
   ];
 
   const updateCred = (brokerId: string, key: string, value: string) => {
@@ -453,7 +489,8 @@ export default function BrokersPage() {
     ? brokers.filter(
         (b) =>
           allowedBrokers.includes(b.id) ||
-          ((b.id === 'UPSTOX' || b.id === 'OPENALGO') && allowedBrokers.includes('DHAN'))
+          ((b.id === 'UPSTOX' || b.id === 'OPENALGO' || b.id === 'ZERODHA' || b.id === 'ANGELONE') &&
+            allowedBrokers.includes('DHAN'))
       )
     : brokers;
 

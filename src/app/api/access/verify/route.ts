@@ -37,6 +37,7 @@ export async function POST(request: Request) {
           allowed_strategies: verification.token?.allowed_strategies || ['Strategy B', 'Strategy C', 'Strategy A'],
           allowed_timeframes: verification.token?.allowed_timeframes || ['1m', '3m', '5m', '10m', '15m', '1h'],
           commission_rate: verification.token?.commission_rate ?? 20,
+          plan_tier: verification.token?.plan_tier || 'PRO',
           expires_at: verification.token?.expires_at || null,
         },
       }, {
@@ -66,6 +67,7 @@ export async function POST(request: Request) {
         allowed_strategies: verification.token?.allowed_strategies || ['Strategy B', 'Strategy C', 'Strategy A'],
         allowed_timeframes: verification.token?.allowed_timeframes || ['1m', '3m', '5m', '10m', '15m', '1h'],
         commission_rate: verification.token?.commission_rate ?? 20,
+        plan_tier: verification.token?.plan_tier || 'PRO',
         expires_at: verification.token?.expires_at || null,
       },
     });

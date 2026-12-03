@@ -5,6 +5,7 @@ import {
   Bot,
   CheckCircle2,
   Cpu,
+  MessageSquareWarning,
   Play,
   ShieldAlert,
   ShieldCheck,
@@ -13,31 +14,42 @@ import {
 } from 'lucide-react';
 import { CouncilDecision } from '@/lib/india/types';
 
+export type IndiaBrokerOption = 'OPENALGO' | 'UPSTOX' | 'ZERODHA' | 'ANGELONE' | 'DHAN';
+export type ExecutionModeOption = 'PAPER' | 'MANUAL_APPROVAL' | 'SEMI_AUTO';
+
 interface AgentCouncilPanelProps {
   decision: CouncilDecision;
+  planTier: string;
   executing: boolean;
   execFeedback: { ok: boolean; msg: string } | null;
-  brokerChoice: 'OPENALGO' | 'UPSTOX';
-  onBrokerChoiceChange: (b: 'OPENALGO' | 'UPSTOX') => void;
+  brokerChoice: IndiaBrokerOption;
+  executionMode: ExecutionModeOption;
+  onBrokerChoiceChange: (b: IndiaBrokerOption) => void;
+  onExecutionModeChange: (m: ExecutionModeOption) => void;
   onExecutePaperDecision: () => void;
 }
 
 export function AgentCouncilPanel({
   decision,
+  planTier,
   executing,
   execFeedback,
   brokerChoice,
+  executionMode,
   onBrokerChoiceChange,
+  onExecutionModeChange,
   onExecutePaperDecision,
 }: AgentCouncilPanelProps) {
-  const actionStyle =
-    decision.vetoedByRiskGuardian || decision.action === 'NO_TRADE'
-      ? 'bg-slate-800 text-slate-300 border-slate-700'
-      : decision.action === 'BUY' || decision.action === 'BULL_PUT_SPREAD'
-        ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/50'
-        : decision.action === 'SELL' || decision.action === 'BEAR_CALL_SPREAD'
-          ? 'bg-rose-500/20 text-rose-300 border-rose-500/50'
-          : 'bg-cyan-500/20 text-cyan-300 border-cyan-500/50';
+  const isBlocked =
+    decision.vetoedByRiskGuardian || decision.action === 'NO_TRADE' || decision.action === 'WAIT';
+
+  const actionStyle = isBlocked
+    ? 'bg-slate-800 text-slate-300 border-slate-700'
+    : decision.action === 'BUY' || decision.action === 'BULL_PUT_SPREAD'
+      ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/50'
+      : decision.action === 'SELL' || decision.action === 'BEAR_CALL_SPREAD' || decision.action === 'EXIT_POSITION'
+        ? 'bg-rose-500/20 text-rose-300 border-rose-500/50'
+        : 'bg-cyan-500/20 text-cyan-300 border-cyan-500/50';
 
   const stanceBadge = (stance: string) => {
     if (stance === 'bullish') return 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40';
@@ -61,20 +73,20 @@ export function AgentCouncilPanel({
               <span className="px-2.5 py-0.5 rounded bg-purple-500/15 border border-purple-500/30 text-purple-300 text-[10px] font-mono">
                 {decision.llmProvider}
               </span>
+              <span className="px-2.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[10px] font-mono font-bold">
+                PLAN: {planTier}
+              </span>
             </div>
-            <h2 className="text-lg sm:text-xl font-black text-white flex items-center gap-2">
+            <h2 className="text-lg sm:text-xl font-black text-white flex items-center gap-2 flex-wrap">
               <Bot className="w-5 h-5 text-cyan-400" />
-              {decision.symbol} — Council Verdict:{' '}
+              {decision.symbol} — CIO Decision:{' '}
               <span className={`px-3 py-0.5 rounded-lg border text-sm font-mono ${actionStyle}`}>
                 {decision.action}
               </span>
             </h2>
-            <p className="text-xs text-slate-300 leading-relaxed max-w-4xl">
-              {decision.executiveSummary}
-            </p>
+            <p className="text-xs text-slate-300 leading-relaxed max-w-4xl">{decision.executiveSummary}</p>
           </div>
 
-          {/* Risk Guardian Stamp */}
           <div
             className={`px-4 py-3 rounded-xl border text-xs shrink-0 ${
               decision.vetoedByRiskGuardian
@@ -91,58 +103,73 @@ export function AgentCouncilPanel({
               RISK GUARDIAN: {decision.vetoedByRiskGuardian ? 'VETOED' : 'PASSED'}
             </div>
             <div className="text-[10px] font-mono mt-1">
-              Votes: {decision.bullCount} Bull / {decision.bearCount} Bear / {decision.neutralCount} Neutral • Conf {(decision.confidence * 100).toFixed(0)}%
+              Weighted Score: {decision.weightedConsensusScore} • {decision.bullCount}B / {decision.bearCount}S / {decision.neutralCount}N • Conf {(decision.confidence * 100).toFixed(0)}%
             </div>
           </div>
         </div>
 
-        {/* Trade Blueprint & Paper Execute Bar */}
+        {/* Trade Blueprint & Broker Execution Mode Controls */}
         <div className="p-4 rounded-xl bg-slate-950/80 border border-slate-800 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 items-center text-xs font-mono">
           <div>
-            <span className="text-[10px] text-slate-400 block">Selected Strategy</span>
-            <span className="text-white font-bold">{decision.recommendedStrategyName}</span>
+            <span className="text-[10px] text-slate-400 block">Strategy & Holding</span>
+            <span className="text-white font-bold block">{decision.recommendedStrategyName}</span>
+            <span className="text-[10px] text-cyan-400">{decision.expectedHoldingPeriod}</span>
           </div>
           <div>
-            <span className="text-[10px] text-slate-400 block">Entry Reference</span>
+            <span className="text-[10px] text-slate-400 block">Entry Ref & Stop Loss</span>
             <span className="text-cyan-300 font-bold">₹{decision.entryPrice.toLocaleString('en-IN')}</span>
+            <span className="text-rose-400 block">SL ₹{decision.stopLoss}</span>
           </div>
           <div>
-            <span className="text-[10px] text-slate-400 block">Stop Loss / Target</span>
-            <span className="text-rose-400">₹{decision.stopLoss}</span>
-            <span className="text-slate-600 mx-1">/</span>
-            <span className="text-emerald-400">₹{decision.targetPrice}</span>
+            <span className="text-[10px] text-slate-400 block">Target 1 & Target 2</span>
+            <span className="text-emerald-400 font-bold block">T1: ₹{decision.targetPrice1}</span>
+            <span className="text-emerald-300">T2: ₹{decision.targetPrice2} ({decision.riskRewardRatio})</span>
           </div>
           <div>
             <span className="text-[10px] text-slate-400 block">Risk-Sized Qty</span>
-            <span className="text-white font-bold">
-              {decision.suggestedQty} Units (Risk ₹{decision.riskAmountInr.toLocaleString('en-IN')})
-            </span>
+            <span className="text-white font-bold block">{decision.suggestedQty} Units</span>
+            <span className="text-[10px] text-slate-400">Risk ₹{decision.riskAmountInr.toLocaleString('en-IN')}</span>
           </div>
           <div className="col-span-2 flex flex-wrap items-center justify-end gap-2">
             <select
               value={brokerChoice}
-              onChange={(e) => onBrokerChoiceChange(e.target.value as 'OPENALGO' | 'UPSTOX')}
+              onChange={(e) => onBrokerChoiceChange(e.target.value as IndiaBrokerOption)}
               className="px-2.5 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white"
             >
-              <option value="OPENALGO">OpenAlgo MIS (Paper Guard)</option>
-              <option value="UPSTOX">Upstox v2 (Research Sandbox)</option>
+              <option value="OPENALGO">OpenAlgo Bridge</option>
+              <option value="UPSTOX">Upstox v2/v3</option>
+              <option value="ZERODHA">Zerodha Kite v3</option>
+              <option value="ANGELONE">Angel One SmartAPI</option>
+              <option value="DHAN">DhanHQ v2</option>
+            </select>
+            <select
+              value={executionMode}
+              onChange={(e) => onExecutionModeChange(e.target.value as ExecutionModeOption)}
+              className="px-2.5 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs text-cyan-300"
+            >
+              <option value="PAPER">Paper Sandbox (Default)</option>
+              <option value="MANUAL_APPROVAL">Manual Approval Mode</option>
+              <option value="SEMI_AUTO">Semi-Auto (Requires PREMIUM)</option>
             </select>
             <button
               type="button"
-              disabled={
-                executing || decision.vetoedByRiskGuardian || decision.action === 'NO_TRADE'
-              }
+              disabled={executing || isBlocked}
               onClick={onExecutePaperDecision}
               className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs flex items-center gap-1.5 disabled:opacity-40 transition-all"
             >
               <Play className="w-3.5 h-3.5 fill-slate-950" />
-              {executing ? 'Routing...' : 'Paper Execute Verdict'}
+              {executing ? 'Routing...' : `Execute (${executionMode})`}
             </button>
           </div>
         </div>
 
-        <div className="px-3.5 py-2 rounded-lg bg-purple-500/10 border border-purple-500/30 text-[11px] font-mono text-purple-200">
-          <strong>Options Desk Guidance:</strong> {decision.optionsPlay}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[11px] font-mono">
+          <div className="px-3.5 py-2 rounded-lg bg-slate-950 border border-slate-800 text-slate-300">
+            <strong className="text-cyan-300">Entry Trigger Condition:</strong> {decision.entryCondition}
+          </div>
+          <div className="px-3.5 py-2 rounded-lg bg-purple-500/10 border border-purple-500/30 text-purple-200">
+            <strong>Options Desk Guidance:</strong> {decision.optionsPlay}
+          </div>
         </div>
 
         {execFeedback && (
@@ -153,45 +180,73 @@ export function AgentCouncilPanel({
                 : 'bg-rose-500/10 border-rose-500/40 text-rose-300'
             }`}
           >
-            {execFeedback.ok ? (
-              <CheckCircle2 className="w-4 h-4 shrink-0" />
-            ) : (
-              <AlertTriangle className="w-4 h-4 shrink-0" />
-            )}
+            {execFeedback.ok ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : <AlertTriangle className="w-4 h-4 shrink-0" />}
             <span>{execFeedback.msg}</span>
           </div>
         )}
       </div>
 
-      {/* Bull vs Bear Debate Summary */}
+      {/* Inter-Agent Communication & Challenge Bus (Section 4 Requirement) */}
+      {decision.agentMessages.length > 0 && (
+        <div className="p-4 rounded-2xl bg-slate-900 border border-amber-500/30 space-y-2.5">
+          <h3 className="text-xs font-black text-amber-300 uppercase flex items-center gap-2">
+            <MessageSquareWarning className="w-4 h-4" />
+            Inter-Agent Communication, Challenge & Data Integrity Bus
+          </h3>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+            {decision.agentMessages.map((msg) => (
+              <div
+                key={msg.id}
+                className="p-3 rounded-xl bg-slate-950 border border-slate-800 text-xs space-y-1"
+              >
+                <div className="flex items-center justify-between font-mono text-[10px]">
+                  <span className="text-cyan-300 font-bold">
+                    {msg.fromAgent} → {msg.toAgent}
+                  </span>
+                  <span
+                    className={`px-1.5 py-0.5 rounded font-bold ${
+                      msg.type === 'VETO_LOCK'
+                        ? 'bg-rose-500/20 text-rose-300'
+                        : msg.type === 'CHALLENGE' || msg.type === 'DATA_FLAG'
+                          ? 'bg-amber-500/20 text-amber-300'
+                          : 'bg-emerald-500/20 text-emerald-300'
+                    }`}
+                  >
+                    {msg.type}
+                  </span>
+                </div>
+                <p className="text-slate-300 text-[11px]">{msg.message}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Decision Audit: Reasons for Entering vs Rejecting Alternatives */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div className="p-4 rounded-xl bg-slate-900 border border-emerald-500/30 space-y-2">
           <h4 className="text-xs font-black text-emerald-300 uppercase flex items-center gap-1.5">
             <TrendingUp className="w-4 h-4" />
-            Bull Case Evidence
+            Why CIO Selected Action ({decision.action})
           </h4>
-          {decision.bullCase.length === 0 ? (
-            <p className="text-xs text-slate-400">No strong bullish consensus factors flagged.</p>
-          ) : (
-            <ul className="space-y-1 text-xs text-slate-300 list-disc pl-4">
-              {decision.bullCase.map((b, idx) => (
-                <li key={idx}>{b}</li>
-              ))}
-            </ul>
-          )}
+          <ul className="space-y-1 text-xs text-slate-300 list-disc pl-4">
+            {decision.reasonsForEntering.map((r, i) => (
+              <li key={i}>{r}</li>
+            ))}
+          </ul>
         </div>
 
         <div className="p-4 rounded-xl bg-slate-900 border border-rose-500/30 space-y-2">
           <h4 className="text-xs font-black text-rose-300 uppercase flex items-center gap-1.5">
             <TrendingDown className="w-4 h-4" />
-            Bear / Caution Evidence
+            Why Alternatives Were Rejected / Counter-Arguments
           </h4>
-          {decision.bearCase.length === 0 ? (
-            <p className="text-xs text-slate-400">No strong bearish counter-evidence flagged.</p>
+          {decision.reasonsForRejectingAlternatives.length === 0 ? (
+            <p className="text-xs text-slate-400">All counter-risks cleared threshold constraints.</p>
           ) : (
             <ul className="space-y-1 text-xs text-slate-300 list-disc pl-4">
-              {decision.bearCase.map((b, idx) => (
-                <li key={idx}>{b}</li>
+              {decision.reasonsForRejectingAlternatives.map((r, i) => (
+                <li key={i}>{r}</li>
               ))}
             </ul>
           )}
@@ -203,10 +258,10 @@ export function AgentCouncilPanel({
         <div className="flex items-center justify-between mb-3">
           <h3 className="text-sm font-black text-white flex items-center gap-2">
             <Cpu className="w-4 h-4 text-cyan-400" />
-            10-Agent AI Quant Council Assessments
+            10-Agent Collaborative AI Quant Team (Reliability-Weighted Evidence)
           </h3>
           <span className="text-[10px] font-mono text-slate-400">
-            Agents analyze & score independently — Risk Guardian enforces deterministic veto
+            Not simple majority vote — weighted by data quality, historical PF & regime fit
           </span>
         </div>
 
@@ -223,15 +278,11 @@ export function AgentCouncilPanel({
               }`}
             >
               <div className="space-y-2">
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center justify-between gap-1.5">
                   <span className="px-1.5 py-0.5 rounded bg-slate-950 border border-slate-700 text-[10px] font-mono font-bold text-slate-300">
-                    AGENT #{ag.agentNumber}
+                    #{ag.agentNumber} • {ag.reliabilityWeight}x
                   </span>
-                  <span
-                    className={`px-2 py-0.5 rounded border text-[9px] font-mono font-black uppercase ${stanceBadge(
-                      ag.stance
-                    )}`}
-                  >
+                  <span className={`px-2 py-0.5 rounded border text-[9px] font-mono font-black uppercase ${stanceBadge(ag.stance)}`}>
                     {ag.vetoTriggered ? 'VETO' : ag.stance}
                   </span>
                 </div>
@@ -258,9 +309,9 @@ export function AgentCouncilPanel({
                   </p>
                 )}
                 <div className="flex items-center justify-between text-[10px] font-mono text-slate-400">
-                  <span>Conf {(ag.confidence * 100).toFixed(0)}%</span>
+                  <span>{ag.dataQuality} • {(ag.confidence * 100).toFixed(0)}%</span>
                   <span>
-                    Score {ag.scoreContribution >= 0 ? `+${ag.scoreContribution}` : ag.scoreContribution}
+                    Wt {ag.weightedScore >= 0 ? `+${ag.weightedScore}` : ag.weightedScore}
                   </span>
                 </div>
               </div>

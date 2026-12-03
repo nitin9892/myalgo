@@ -232,3 +232,172 @@ export function calculateADX(candles: Candle[], period: number = 14): {
 
   return { adx, plusDI, minusDI };
 }
+
+// MACD (12, 26, 9)
+export function calculateMACD(
+  closes: number[],
+  fastPeriod: number = 12,
+  slowPeriod: number = 26,
+  signalPeriod: number = 9
+): { macdLine: number[]; signalLine: number[]; histogram: number[] } {
+  const fast = calculateEMA(closes, fastPeriod);
+  const slow = calculateEMA(closes, slowPeriod);
+  const macdLine = closes.map((_, i) =>
+    Number.isFinite(fast[i]) && Number.isFinite(slow[i]) ? fast[i] - slow[i] : NaN
+  );
+
+  const validStart = macdLine.findIndex((v) => Number.isFinite(v));
+  const signalLine: number[] = new Array(closes.length).fill(NaN);
+  if (validStart !== -1 && closes.length - validStart >= signalPeriod) {
+    const validSlice = macdLine.slice(validStart);
+    const sigEma = calculateEMA(validSlice, signalPeriod);
+    for (let i = 0; i < sigEma.length; i++) {
+      signalLine[validStart + i] = sigEma[i];
+    }
+  }
+
+  const histogram = macdLine.map((m, i) =>
+    Number.isFinite(m) && Number.isFinite(signalLine[i]) ? m - signalLine[i] : NaN
+  );
+  return { macdLine, signalLine, histogram };
+}
+
+// Bollinger Bands (20, 2.0)
+export function calculateBollingerBands(
+  closes: number[],
+  period: number = 20,
+  stdDevMult: number = 2.0
+): { upper: number[]; middle: number[]; lower: number[]; widthPct: number[]; percentB: number[] } {
+  const middle = calculateSMA(closes, period);
+  const upper: number[] = new Array(closes.length).fill(NaN);
+  const lower: number[] = new Array(closes.length).fill(NaN);
+  const widthPct: number[] = new Array(closes.length).fill(NaN);
+  const percentB: number[] = new Array(closes.length).fill(NaN);
+
+  for (let i = period - 1; i < closes.length; i++) {
+    const win = closes.slice(i - period + 1, i + 1);
+    const mean = middle[i];
+    const variance = win.reduce((acc, v) => acc + Math.pow(v - mean, 2), 0) / period;
+    const sd = Math.sqrt(variance);
+    upper[i] = mean + stdDevMult * sd;
+    lower[i] = mean - stdDevMult * sd;
+    widthPct[i] = mean > 0 ? ((upper[i] - lower[i]) / mean) * 100 : 0;
+    const bandSpan = upper[i] - lower[i];
+    percentB[i] = bandSpan > 0 ? (closes[i] - lower[i]) / bandSpan : 0.5;
+  }
+
+  return { upper, middle, lower, widthPct, percentB };
+}
+
+// Rolling ATR Supertrend Series
+export function calculateSupertrendSeries(
+  candles: Candle[],
+  period: number = 10,
+  multiplier: number = 3.0
+): { trend: ('BULLISH' | 'BEARISH')[]; supertrend: number[] } {
+  const n = candles.length;
+  const atrSeries = calculateATR(candles, period, 'wilder');
+  const trend: ('BULLISH' | 'BEARISH')[] = new Array(n).fill('BULLISH');
+  const supertrend: number[] = new Array(n).fill(NaN);
+  const upperBand: number[] = new Array(n).fill(NaN);
+  const lowerBand: number[] = new Array(n).fill(NaN);
+
+  for (let i = 0; i < n; i++) {
+    const a = atrSeries[i];
+    if (!Number.isFinite(a) || a <= 0) continue;
+    const hl2 = (candles[i].high + candles[i].low) / 2;
+    const basicUpper = hl2 + multiplier * a;
+    const basicLower = hl2 - multiplier * a;
+
+    if (i === 0 || !Number.isFinite(upperBand[i - 1])) {
+      upperBand[i] = basicUpper;
+      lowerBand[i] = basicLower;
+      trend[i] = candles[i].close >= hl2 ? 'BULLISH' : 'BEARISH';
+      supertrend[i] = trend[i] === 'BULLISH' ? lowerBand[i] : upperBand[i];
+      continue;
+    }
+
+    upperBand[i] =
+      basicUpper < upperBand[i - 1] || candles[i - 1].close > upperBand[i - 1]
+        ? basicUpper
+        : upperBand[i - 1];
+    lowerBand[i] =
+      basicLower > lowerBand[i - 1] || candles[i - 1].close < lowerBand[i - 1]
+        ? basicLower
+        : lowerBand[i - 1];
+
+    const prevTrend = trend[i - 1];
+    if (prevTrend === 'BULLISH') {
+      trend[i] = candles[i].close < lowerBand[i] ? 'BEARISH' : 'BULLISH';
+    } else {
+      trend[i] = candles[i].close > upperBand[i] ? 'BULLISH' : 'BEARISH';
+    }
+    supertrend[i] = trend[i] === 'BULLISH' ? lowerBand[i] : upperBand[i];
+  }
+
+  return { trend, supertrend };
+}
+
+// Classic Floor Pivot Points
+export function calculatePivotPoints(prevHigh: number, prevLow: number, prevClose: number) {
+  const pivot = (prevHigh + prevLow + prevClose) / 3;
+  const r1 = 2 * pivot - prevLow;
+  const s1 = 2 * pivot - prevHigh;
+  const r2 = pivot + (prevHigh - prevLow);
+  const s2 = pivot - (prevHigh - prevLow);
+  return {
+    pivot: Number(pivot.toFixed(2)),
+    r1: Number(r1.toFixed(2)),
+    r2: Number(r2.toFixed(2)),
+    s1: Number(s1.toFixed(2)),
+    s2: Number(s2.toFixed(2)),
+  };
+}
+
+// Fibonacci Swing Retracements
+export function calculateFibonacciLevels(candles: Candle[]) {
+  if (candles.length === 0) {
+    return { swingHigh: 0, swingLow: 0, level382: 0, level500: 0, level618: 0 };
+  }
+  const swingHigh = Math.max(...candles.map((c) => c.high));
+  const swingLow = Math.min(...candles.map((c) => c.low));
+  const span = swingHigh - swingLow;
+  return {
+    swingHigh: Number(swingHigh.toFixed(2)),
+    swingLow: Number(swingLow.toFixed(2)),
+    level382: Number((swingHigh - 0.382 * span).toFixed(2)),
+    level500: Number((swingHigh - 0.5 * span).toFixed(2)),
+    level618: Number((swingHigh - 0.618 * span).toFixed(2)),
+  };
+}
+
+// Price-by-Volume Profile (POC & Value Area)
+export function calculateVolumeProfile(candles: Candle[], bins: number = 12) {
+  if (candles.length === 0) {
+    return { pocPrice: 0, valueAreaHigh: 0, valueAreaLow: 0 };
+  }
+  const minPx = Math.min(...candles.map((c) => c.low));
+  const maxPx = Math.max(...candles.map((c) => c.high));
+  const range = maxPx - minPx || 1;
+  const binSize = range / bins;
+  const volBins = new Array(bins).fill(0);
+
+  for (const c of candles) {
+    const mid = (c.high + c.low + c.close) / 3;
+    const bIdx = Math.min(bins - 1, Math.max(0, Math.floor((mid - minPx) / binSize)));
+    volBins[bIdx] += c.volume > 0 ? c.volume : 1;
+  }
+
+  let pocIdx = 0;
+  let maxVol = -1;
+  for (let i = 0; i < bins; i++) {
+    if (volBins[i] > maxVol) {
+      maxVol = volBins[i];
+      pocIdx = i;
+    }
+  }
+  const pocPrice = Number((minPx + (pocIdx + 0.5) * binSize).toFixed(2));
+  const valueAreaLow = Number((minPx + Math.max(0, pocIdx - 2) * binSize).toFixed(2));
+  const valueAreaHigh = Number((minPx + Math.min(bins, pocIdx + 3) * binSize).toFixed(2));
+  return { pocPrice, valueAreaHigh, valueAreaLow };
+}

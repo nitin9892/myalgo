@@ -17,6 +17,7 @@ export interface AccessToken {
   allowed_strategies?: ('Strategy B' | 'Strategy C' | 'Strategy A')[];
   allowed_timeframes?: ('1m' | '3m' | '5m' | '10m' | '15m' | '1h')[];
   commission_rate?: number;
+  plan_tier?: 'BASIC' | 'PRO' | 'PREMIUM' | 'INSTITUTIONAL';
 }
 
 export const MASTER_FALLBACK_TOKENS: AccessToken[] = [
@@ -34,6 +35,7 @@ export const MASTER_FALLBACK_TOKENS: AccessToken[] = [
     allowed_strategies: ['Strategy B', 'Strategy C', 'Strategy A'],
     allowed_timeframes: ['1m', '3m', '5m', '10m', '15m', '1h'],
     commission_rate: 20,
+    plan_tier: 'INSTITUTIONAL',
   },
   {
     id: 'master-vip-2026',
@@ -49,6 +51,7 @@ export const MASTER_FALLBACK_TOKENS: AccessToken[] = [
     allowed_strategies: ['Strategy B', 'Strategy C', 'Strategy A'],
     allowed_timeframes: ['1m', '3m', '5m', '10m', '15m', '1h'],
     commission_rate: 20,
+    plan_tier: 'INSTITUTIONAL',
   },
   {
     id: 'master-nitin-9892',
@@ -64,6 +67,7 @@ export const MASTER_FALLBACK_TOKENS: AccessToken[] = [
     allowed_strategies: ['Strategy B', 'Strategy C', 'Strategy A'],
     allowed_timeframes: ['1m', '3m', '5m', '10m', '15m', '1h'],
     commission_rate: 20,
+    plan_tier: 'INSTITUTIONAL',
   },
 ];
 
@@ -221,7 +225,8 @@ export async function createAccessToken(
   allowed_brokers: ('DELTA' | 'DHAN' | 'MT5')[] = ['DELTA', 'DHAN', 'MT5'],
   allowed_strategies: ('Strategy B' | 'Strategy C' | 'Strategy A')[] = ['Strategy B', 'Strategy C', 'Strategy A'],
   commission_rate: number = 20,
-  allowed_timeframes: ('1m' | '3m' | '5m' | '10m' | '15m' | '1h')[] = ['1m', '3m', '5m', '10m', '15m', '1h']
+  allowed_timeframes: ('1m' | '3m' | '5m' | '10m' | '15m' | '1h')[] = ['1m', '3m', '5m', '10m', '15m', '1h'],
+  plan_tier: 'BASIC' | 'PRO' | 'PREMIUM' | 'INSTITUTIONAL' = 'PRO'
 ): Promise<{ success: boolean; token?: AccessToken; error?: string }> {
   const cleanCode = code.trim().toUpperCase();
   if (!cleanCode) {
@@ -256,6 +261,7 @@ export async function createAccessToken(
     allowed_strategies: allowed_strategies && allowed_strategies.length > 0 ? allowed_strategies : ['Strategy B', 'Strategy C', 'Strategy A'],
     allowed_timeframes: allowed_timeframes && allowed_timeframes.length > 0 ? allowed_timeframes : ['1m', '3m', '5m', '10m', '15m', '1h'],
     commission_rate: validCommission,
+    plan_tier: plan_tier || 'PRO',
   };
 
   // 1. Immediately persist locally

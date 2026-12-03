@@ -4,6 +4,7 @@ import { fetchRealHistoricalCandles } from '@/lib/backtest/engine';
 import { fetchIndiaMarketSnapshot, fetchNseOptionChain } from '@/lib/india/nseData';
 import { fetchIndiaMarketNews } from '@/lib/india/newsFeed';
 import { runTenAgentCouncil } from '@/lib/india/agentsCouncil';
+import { loadUserBrokerCredsAsync } from '@/lib/brokers/store';
 import { getAdminSupabase } from '@/lib/supabase';
 
 async function handleCouncilRequest(request: NextRequest, body?: any) {
@@ -18,26 +19,45 @@ async function handleCouncilRequest(request: NextRequest, body?: any) {
   const sp = request.nextUrl.searchParams;
   const rawSymbol = String(body?.symbol || sp.get('symbol') || 'NIFTY').trim().toUpperCase();
   const timeframe = String(body?.timeframe || sp.get('timeframe') || '5m');
-  const days = Math.max(5, Math.min(30, Number(body?.days || sp.get('days') || 15)));
+  const days = Math.max(5, Math.min(55, Number(body?.days || sp.get('days') || 20)));
   const capital = Math.max(50_000, Number(body?.capital || sp.get('capital') || 500_000));
   const riskPerTradePct = Math.max(0.1, Math.min(5, Number(body?.riskPerTradePct || sp.get('riskPerTradePct') || 0.5)));
 
-  const ocSymbol: 'NIFTY' | 'BANKNIFTY' | 'FINNIFTY' =
-    rawSymbol.includes('BANK') ? 'BANKNIFTY' : rawSymbol.includes('FIN') ? 'FINNIFTY' : 'NIFTY';
+  const ocSymbol: 'NIFTY' | 'BANKNIFTY' | 'FINNIFTY' | 'MIDCPNIFTY' =
+    rawSymbol.includes('BANK')
+      ? 'BANKNIFTY'
+      : rawSymbol.includes('FIN')
+        ? 'FINNIFTY'
+        : rawSymbol.includes('MID')
+          ? 'MIDCPNIFTY'
+          : 'NIFTY';
 
-  const [snapshot, candleFeed, news] = await Promise.all([
+  const [snapshot, candleFeed, news, userCreds] = await Promise.all([
     fetchIndiaMarketSnapshot(),
     fetchRealHistoricalCandles(rawSymbol, timeframe, days),
     fetchIndiaMarketNews(rawSymbol),
+    loadUserBrokerCredsAsync(auth.userId),
   ]);
 
   const spotHint =
     ocSymbol === 'BANKNIFTY'
       ? snapshot.bankNifty?.price
-      : snapshot.nifty?.price;
+      : ocSymbol === 'FINNIFTY'
+        ? snapshot.finnifty?.price
+        : ocSymbol === 'MIDCPNIFTY'
+          ? snapshot.midcpnifty?.price
+          : snapshot.nifty?.price;
+  const changePct =
+    ocSymbol === 'BANKNIFTY'
+      ? snapshot.bankNifty?.changePct || 0
+      : snapshot.nifty?.changePct || 0;
   const vixHint = snapshot.indiaVix?.price;
 
-  const optionChain = await fetchNseOptionChain(ocSymbol, spotHint, vixHint);
+  const optionChain = await fetchNseOptionChain(ocSymbol, spotHint, vixHint, changePct, {
+    upstoxToken: userCreds?.UPSTOX?.accessToken,
+    dhanClientId: userCreds?.DHAN?.clientId,
+    dhanAccessToken: userCreds?.DHAN?.accessToken,
+  });
 
   const { decision, bestBacktest } = await runTenAgentCouncil({
     symbol: rawSymbol,
@@ -56,9 +76,7 @@ async function handleCouncilRequest(request: NextRequest, body?: any) {
     await supabase.from('system_logs').insert({
       level: decision.vetoedByRiskGuardian ? 'WARN' : 'INFO',
       source: 'INDIA_COUNCIL',
-      message: `[UID:${auth.userId}] 10-Agent Council (${rawSymbol}): ${decision.action} | Score=${
-        decision.agents[9]?.scoreContribution ?? 0
-      } | Veto=${decision.vetoedByRiskGuardian}`,
+      message: `[UID:${auth.userId}] 10-Agent Council (${rawSymbol}): ${decision.action} | Weighted=${decision.weightedConsensusScore} | Veto=${decision.vetoedByRiskGuardian}`,
       metadata: {
         auditId: decision.auditId,
         userId: auth.userId,
@@ -67,12 +85,14 @@ async function handleCouncilRequest(request: NextRequest, body?: any) {
         regime: decision.regime,
         vetoed: decision.vetoedByRiskGuardian,
         confidence: decision.confidence,
+        optionChainLive: optionChain.available,
       },
     });
   } catch {}
 
   return NextResponse.json({
     success: true,
+    planTier: auth.isAdmin ? 'INSTITUTIONAL' : auth.token?.plan_tier || 'PRO',
     symbol: rawSymbol,
     timeframe,
     candleSource: candleFeed.source,

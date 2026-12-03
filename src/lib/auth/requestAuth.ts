@@ -92,11 +92,30 @@ export function isBrokerAllowedForUser(auth: RequestAuthResult, broker: string):
     return true;
   }
   const upper = (broker || '').toUpperCase().trim();
-  if ((upper === 'UPSTOX' || upper === 'OPENALGO') && auth.token.allowed_brokers.includes('DHAN')) {
+  if (
+    (upper === 'UPSTOX' || upper === 'OPENALGO' || upper === 'ZERODHA' || upper === 'ANGELONE') &&
+    auth.token.allowed_brokers.includes('DHAN')
+  ) {
     return true;
   }
   const normalized = normalizeBrokerPermissionName(broker);
   return auth.token.allowed_brokers.includes(normalized);
+}
+
+const PLAN_ORDER: Record<'BASIC' | 'PRO' | 'PREMIUM' | 'INSTITUTIONAL', number> = {
+  BASIC: 1,
+  PRO: 2,
+  PREMIUM: 3,
+  INSTITUTIONAL: 4,
+};
+
+export function isPlanTierAtLeast(
+  auth: RequestAuthResult,
+  required: 'BASIC' | 'PRO' | 'PREMIUM' | 'INSTITUTIONAL'
+): boolean {
+  if (auth.isAdmin) return true;
+  const current = auth.token?.plan_tier || 'PRO';
+  return PLAN_ORDER[current] >= PLAN_ORDER[required];
 }
 
 export function isStrategyAllowedForUser(auth: RequestAuthResult, strategy: string): boolean {

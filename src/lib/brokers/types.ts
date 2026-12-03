@@ -1,4 +1,4 @@
-export type BrokerType = 'DHAN' | 'DELTA' | 'METATRADER' | 'UPSTOX' | 'OPENALGO';
+export type BrokerType = 'DHAN' | 'DELTA' | 'METATRADER' | 'UPSTOX' | 'OPENALGO' | 'ZERODHA' | 'ANGELONE';
 
 export interface Candle {
   timestamp: number;

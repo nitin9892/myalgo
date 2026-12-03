@@ -106,6 +106,12 @@ export function normalizeSymbol(raw: string): {
   if (s === 'FINNIFTY' || s === 'NIFTYFIN') {
     return { deltaSym: s, binanceSym: '', coinbaseSym: '', yahooSym: 'NIFTY_FIN_SERVICE.NS', isCrypto: false };
   }
+  if (s === 'MIDCPNIFTY' || s === 'NIFTYMIDCAP') {
+    return { deltaSym: s, binanceSym: '', coinbaseSym: '', yahooSym: 'NIFTY_MID_SELECT.NS', isCrypto: false };
+  }
+  if (s === 'SENSEX' || s === 'BSESENSEX') {
+    return { deltaSym: s, binanceSym: '', coinbaseSym: '', yahooSym: '^BSESN', isCrypto: false };
+  }
   if (s === 'INDIAVIX' || s === 'VIX') {
     return { deltaSym: s, binanceSym: '', coinbaseSym: '', yahooSym: '^INDIAVIX', isCrypto: false };
   }
@@ -340,12 +346,22 @@ export async function fetchRealHistoricalCandles(
   }
 
   // -------------------------------------------------------------------------
-  // 4. PROVIDER 4: YAHOO FINANCE OPEN PUBLIC OHLCV (Indices, Forex, Gold, Nifty)
+  // 4. PROVIDER 4: YAHOO FINANCE OPEN PUBLIC OHLCV (Indices, Forex, Gold, Nifty/BSE)
   // -------------------------------------------------------------------------
   if (yahooSym) {
     try {
-      const yInterval = timeframe === '3m' ? '5m' : timeframe;
-      const yRange = timeframe === '1m' ? `${Math.min(7, days)}d` : `${Math.min(59, days)}d`;
+      const yInterval =
+        timeframe === '1m' || timeframe === '3m' ? '1m' :
+        timeframe === '5m' ? '5m' :
+        timeframe === '15m' ? '15m' :
+        timeframe === '30m' ? '30m' :
+        timeframe === '1h' ? '60m' :
+        timeframe === '1d' ? '1d' :
+        timeframe === '1wk' ? '1wk' : '5m';
+      const yRange =
+        timeframe === '1m' || timeframe === '3m' ? `${Math.min(7, days)}d` :
+        timeframe === '1d' ? '2y' :
+        timeframe === '1wk' ? '5y' : `${Math.min(59, days)}d`;
       const yUrl = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooSym)}?interval=${yInterval}&range=${yRange}`;
       const res = await fetch(yUrl, {
         cache: 'no-store',
@@ -362,15 +378,18 @@ export async function fetchRealHistoricalCandles(
         const timestamps = result?.timestamp;
         const quote = result?.indicators?.quote?.[0];
         if (Array.isArray(timestamps) && quote) {
-          const candles: Candle[] = [];
+          const seenTs = new Set<number>();
+          let candles: Candle[] = [];
           for (let i = 0; i < timestamps.length; i++) {
+            const tsMs = Number(timestamps[i]) * 1000;
             const o = quote.open?.[i];
             const h = quote.high?.[i];
             const l = quote.low?.[i];
             const c = quote.close?.[i];
-            if (o != null && h != null && l != null && c != null) {
+            if (o != null && h != null && l != null && c != null && o > 0 && c > 0 && !seenTs.has(tsMs)) {
+              seenTs.add(tsMs);
               candles.push({
-                timestamp: Number(timestamps[i]) * 1000,
+                timestamp: tsMs,
                 open: Number(o),
                 high: Number(h),
                 low: Number(l),
@@ -380,16 +399,34 @@ export async function fetchRealHistoricalCandles(
             }
           }
           candles.sort((a, b) => a.timestamp - b.timestamp);
-          if (candles.length > 30) {
+
+          if (timeframe === '3m' && candles.length > 10) {
+            const buckets = new Map<number, Candle>();
+            const tfMs = 3 * 60 * 1000;
+            for (const c of candles) {
+              const bTs = Math.floor(c.timestamp / tfMs) * tfMs;
+              const ex = buckets.get(bTs);
+              if (!ex) buckets.set(bTs, { ...c, timestamp: bTs });
+              else {
+                if (c.high > ex.high) ex.high = c.high;
+                if (c.low < ex.low) ex.low = c.low;
+                ex.close = c.close;
+                ex.volume += c.volume;
+              }
+            }
+            candles = Array.from(buckets.values()).sort((a, b) => a.timestamp - b.timestamp);
+          }
+
+          if (candles.length > 0) {
             return {
               candles,
-              source: `Yahoo Finance Open Institutional Feed (${yahooSym})`,
+              source: `Yahoo Finance Real Market Feed (${yahooSym})`,
             };
           }
         }
       }
     } catch (err: any) {
-      console.warn('Yahoo Finance public feed fallback:', err.message);
+      console.warn('Yahoo Finance fallback failed:', err.message);
     }
   }
 

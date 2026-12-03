@@ -46,6 +46,7 @@ interface TokenItem {
   allowed_strategies?: ('Strategy B' | 'Strategy C' | 'Strategy A')[];
   allowed_timeframes?: ('1m' | '3m' | '5m' | '10m' | '15m' | '1h')[];
   commission_rate?: number;
+  plan_tier?: 'BASIC' | 'PRO' | 'PREMIUM' | 'INSTITUTIONAL';
 }
 
 interface CommissionRecord {
@@ -143,6 +144,7 @@ export default function AdminPage() {
     'Strategy A',
   ]);
   const [tokenCommissionRate, setTokenCommissionRate] = useState<number>(20);
+  const [planTier, setPlanTier] = useState<'BASIC' | 'PRO' | 'PREMIUM' | 'INSTITUTIONAL'>('PRO');
   const [creatingToken, setCreatingToken] = useState(false);
 
   // Helper to attach verified HMAC Bearer token to all admin requests
@@ -278,6 +280,7 @@ export default function AdminPage() {
           allowed_strategies: allowedStrategies,
           allowed_timeframes: allowedTimeframes,
           commission_rate: tokenCommissionRate,
+          plan_tier: planTier,
         }),
       });
       if (res.status === 401) {
@@ -899,26 +902,41 @@ export default function AdminPage() {
                   </div>
                 </div>
 
-                {/* 4. Commission Rate & Create Button */}
-                <div className="space-y-1.5 p-3 rounded-xl bg-slate-950/60 border border-slate-800 flex items-center justify-between gap-3">
-                  <div>
-                    <label className="text-[11px] font-bold text-slate-300 block mb-1">Profit Share Comm %</label>
-                    <div className="flex items-center gap-1">
-                      <input
-                        type="number"
-                        min="0"
-                        max="50"
-                        value={tokenCommissionRate}
-                        onChange={(e) => setTokenCommissionRate(Number(e.target.value))}
-                        className="w-16 px-2 py-1 rounded-lg bg-slate-900 border border-slate-800 text-white font-mono font-bold text-xs focus:border-cyan-500"
-                      />
-                      <span className="text-xs text-slate-400 font-bold">%</span>
+                {/* 4. Commission Rate, Plan Tier & Create Button */}
+                <div className="space-y-2 p-3 rounded-xl bg-slate-950/60 border border-slate-800 flex flex-col justify-between gap-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <label className="text-[10px] font-bold text-slate-300 block mb-1">SaaS Plan Tier</label>
+                      <select
+                        value={planTier}
+                        onChange={(e) => setPlanTier(e.target.value as any)}
+                        className="px-2 py-1 rounded-lg bg-slate-900 border border-slate-800 text-cyan-300 font-bold text-xs"
+                      >
+                        <option value="BASIC">BASIC</option>
+                        <option value="PRO">PRO</option>
+                        <option value="PREMIUM">PREMIUM</option>
+                        <option value="INSTITUTIONAL">INSTITUTIONAL</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-[10px] font-bold text-slate-300 block mb-1">Comm %</label>
+                      <div className="flex items-center gap-1">
+                        <input
+                          type="number"
+                          min="0"
+                          max="50"
+                          value={tokenCommissionRate}
+                          onChange={(e) => setTokenCommissionRate(Number(e.target.value))}
+                          className="w-14 px-2 py-1 rounded-lg bg-slate-900 border border-slate-800 text-white font-mono font-bold text-xs focus:border-cyan-500"
+                        />
+                        <span className="text-xs text-slate-400 font-bold">%</span>
+                      </div>
                     </div>
                   </div>
                   <button
                     type="submit"
                     disabled={creatingToken}
-                    className="px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs transition-all shadow-lg shadow-emerald-500/20 active:scale-95 disabled:opacity-50 shrink-0"
+                    className="w-full py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs transition-all shadow-lg shadow-emerald-500/20 active:scale-95 disabled:opacity-50"
                   >
                     {creatingToken ? 'Generating...' : '⚡ Generate License'}
                   </button>

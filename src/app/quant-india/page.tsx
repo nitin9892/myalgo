@@ -8,6 +8,7 @@ import {
   Layers,
   Newspaper,
   RefreshCw,
+  Scale,
   ShieldAlert,
   TrendingUp,
 } from 'lucide-react';
@@ -18,17 +19,25 @@ import {
   NseBacktestResult,
   OptionChainSnapshot,
 } from '@/lib/india/types';
-import { AgentCouncilPanel } from '@/components/india/AgentCouncilPanel';
+import {
+  AgentCouncilPanel,
+  ExecutionModeOption,
+  IndiaBrokerOption,
+} from '@/components/india/AgentCouncilPanel';
 import { OptionsChainPanel } from '@/components/india/OptionsChainPanel';
 import { NewsIntelligencePanel } from '@/components/india/NewsIntelligencePanel';
 import { NseBacktestPanel } from '@/components/india/NseBacktestPanel';
+import { IndiaCompliancePanel } from '@/components/india/IndiaCompliancePanel';
 import { RegulatoryDisclaimer } from '@/components/RegulatoryDisclaimer';
 
-type TabKey = 'COUNCIL' | 'OPTIONS' | 'NEWS' | 'BACKTEST';
+type TabKey = 'COUNCIL' | 'OPTIONS' | 'NEWS' | 'BACKTEST' | 'COMPLIANCE';
 
 const WATCH_SYMBOLS = [
   'NIFTY',
   'BANKNIFTY',
+  'FINNIFTY',
+  'MIDCPNIFTY',
+  'SENSEX',
   'RELIANCE',
   'HDFCBANK',
   'ICICIBANK',
@@ -39,9 +48,11 @@ const WATCH_SYMBOLS = [
   'BAJFINANCE',
 ];
 
+const SUPPORTED_TFS = ['1m', '3m', '5m', '15m', '30m', '1h', '1d', '1wk'] as const;
+
 export default function QuantIndiaPage() {
   const [symbol, setSymbol] = useState('NIFTY');
-  const [timeframe, setTimeframe] = useState<'5m' | '15m' | '1h'>('5m');
+  const [timeframe, setTimeframe] = useState<(typeof SUPPORTED_TFS)[number]>('5m');
   const [capital, setCapital] = useState(500_000);
   const [riskPerTradePct, setRiskPerTradePct] = useState(0.5);
   const [activeTab, setActiveTab] = useState<TabKey>('COUNCIL');
@@ -49,6 +60,7 @@ export default function QuantIndiaPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [brokerAllowedIndia, setBrokerAllowedIndia] = useState(true);
+  const [planTier, setPlanTier] = useState<string>('PRO');
 
   const [snapshot, setSnapshot] = useState<IndiaMarketSnapshot | null>(null);
   const [optionChain, setOptionChain] = useState<OptionChainSnapshot | null>(null);
@@ -57,7 +69,8 @@ export default function QuantIndiaPage() {
   const [bestBacktest, setBestBacktest] = useState<NseBacktestResult | null>(null);
   const [candleSource, setCandleSource] = useState<string>('');
 
-  const [brokerChoice, setBrokerChoice] = useState<'OPENALGO' | 'UPSTOX'>('OPENALGO');
+  const [brokerChoice, setBrokerChoice] = useState<IndiaBrokerOption>('OPENALGO');
+  const [executionMode, setExecutionMode] = useState<ExecutionModeOption>('PAPER');
   const [executing, setExecuting] = useState(false);
   const [execFeedback, setExecFeedback] = useState<{ ok: boolean; msg: string } | null>(null);
 
@@ -70,8 +83,15 @@ export default function QuantIndiaPage() {
           return;
         }
         const parsed = JSON.parse(raw);
+        if (parsed.plan_tier) setPlanTier(parsed.plan_tier);
         const brokers: string[] = Array.isArray(parsed.allowed_brokers) ? parsed.allowed_brokers : [];
-        if (brokers.length > 0 && !brokers.includes('DHAN') && !brokers.includes('UPSTOX') && !brokers.includes('OPENALGO')) {
+        if (
+          brokers.length > 0 &&
+          !brokers.includes('DHAN') &&
+          !brokers.includes('UPSTOX') &&
+          !brokers.includes('OPENALGO') &&
+          !brokers.includes('ZERODHA')
+        ) {
           setBrokerAllowedIndia(false);
         } else {
           setBrokerAllowedIndia(true);
@@ -85,7 +105,7 @@ export default function QuantIndiaPage() {
     return () => window.removeEventListener('myalgo-permissions-updated', syncPerms);
   }, []);
 
-  const runCouncil = async (targetSym = symbol) => {
+  const runCouncil = async (targetSym = symbol, targetTf = timeframe) => {
     setLoading(true);
     setError(null);
     setExecFeedback(null);
@@ -99,8 +119,8 @@ export default function QuantIndiaPage() {
         },
         body: JSON.stringify({
           symbol: targetSym,
-          timeframe,
-          days: 15,
+          timeframe: targetTf,
+          days: targetTf === '1d' ? 365 : targetTf === '1wk' ? 730 : 20,
           capital,
           riskPerTradePct,
         }),
@@ -109,6 +129,7 @@ export default function QuantIndiaPage() {
       if (!data.success) {
         setError(data.error || 'Failed to run 10-Agent NSE Council');
       } else {
+        if (data.planTier) setPlanTier(data.planTier);
         setSnapshot(data.snapshot);
         setOptionChain(data.optionChain);
         setNews(data.news);
@@ -124,7 +145,7 @@ export default function QuantIndiaPage() {
   };
 
   useEffect(() => {
-    runCouncil(symbol);
+    runCouncil(symbol, timeframe);
   }, []);
 
   const handleExecuteDecision = async () => {
@@ -144,13 +165,15 @@ export default function QuantIndiaPage() {
           action: decision.action,
           entryPrice: decision.entryPrice,
           stopLoss: decision.stopLoss,
-          targetPrice: decision.targetPrice,
+          targetPrice: decision.targetPrice1,
           quantity: decision.suggestedQty,
           strategyName: decision.recommendedStrategyName,
           brokerType: brokerChoice,
-          paperTrade: true,
+          executionMode,
+          paperTrade: executionMode === 'PAPER',
           vetoedByRiskGuardian: decision.vetoedByRiskGuardian,
           auditId: decision.auditId,
+          idempotencyKey: decision.auditId,
         }),
       });
       const data = await res.json();
@@ -159,7 +182,7 @@ export default function QuantIndiaPage() {
       } else {
         setExecFeedback({
           ok: true,
-          msg: `${data.isPaper ? 'PAPER' : 'LIVE'} Order Executed via ${data.broker} (OrderID: ${
+          msg: `${data.isPaper ? 'PAPER' : 'LIVE'} (${data.executionMode}) Order Executed via ${data.broker} (OrderID: ${
             data.order?.orderId || 'OK'
           }) @ ₹${data.order?.price}`,
         });
@@ -177,7 +200,7 @@ export default function QuantIndiaPage() {
         <ShieldAlert className="w-10 h-10 text-rose-400 mx-auto" />
         <h2 className="text-lg font-black text-white">Indian NSE Quant Suite Not Licensed on This Access Code</h2>
         <p className="text-xs text-slate-300">
-          Your current Access Token does not include Indian NSE (`DHAN` / `UPSTOX` / `OPENALGO`) permissions. Contact Admin to enable Indian NSE Equity & Options modules.
+          Your current Access Token does not include Indian NSE permissions. Contact Admin to enable Indian NSE Equity & Derivatives modules.
         </p>
       </div>
     );
@@ -191,30 +214,29 @@ export default function QuantIndiaPage() {
           <div>
             <div className="flex items-center gap-2 flex-wrap">
               <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 text-[10px] font-mono font-bold">
-                AI QUANT INDIA • NSE CASH & F&O
+                NSE & BSE INSTITUTIONAL QUANT
               </span>
               <span className="px-2.5 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-500/40 text-cyan-300 text-[10px] font-mono font-bold">
-                UPSTOX V2 + OPENALGO ENGINE
+                ZERODHA • UPSTOX • DHAN • ANGEL • OPENALGO
               </span>
-              {candleSource && (
-                <span className="text-[10px] font-mono text-slate-400">
-                  Feed: {candleSource}
-                </span>
-              )}
+              <span className="px-2.5 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/40 text-amber-300 text-[10px] font-mono font-bold">
+                TIER: {planTier}
+              </span>
+              {candleSource && <span className="text-[10px] font-mono text-slate-400">Feed: {candleSource}</span>}
             </div>
             <h1 className="text-xl sm:text-2xl font-black text-white mt-1.5 flex items-center gap-2">
               <Cpu className="w-6 h-6 text-cyan-400" />
-              10-Agent NSE AI Trading Council & Quant Lab
+              AI Quant India — 10-Agent Council & Institutional Research Desk
             </h1>
             <p className="text-xs text-slate-400 mt-0.5">
-              10 specialized research, news, options-chain & deterministic risk agents collaborating on real NSE data — backed by an Honest Intraday Backtester & Paper Guard.
+              10 specialized research, technical, news, options, volume, sentiment & deterministic veto agents collaborating over weighted evidence.
             </p>
           </div>
 
           <button
             type="button"
             disabled={loading}
-            onClick={() => runCouncil(symbol)}
+            onClick={() => runCouncil(symbol, timeframe)}
             className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-emerald-500 hover:from-cyan-400 hover:to-emerald-400 text-slate-950 font-black text-xs flex items-center gap-2 shadow-lg shadow-cyan-500/20 disabled:opacity-50"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
@@ -222,24 +244,25 @@ export default function QuantIndiaPage() {
           </button>
         </div>
 
-        {/* Live NSE Watchlist Strip */}
+        {/* Live NSE + BSE Watchlist Strip */}
         {snapshot && snapshot.quotes.length > 0 && (
           <div className="pt-3 border-t border-slate-800 space-y-2">
             <div className="flex items-center justify-between text-[11px] font-mono text-slate-400">
-              <span>LIVE NSE SNAPSHOT & BREADTH</span>
+              <span>LIVE NSE & BSE SNAPSHOT</span>
               <span>
                 Bluechips: <strong className="text-emerald-400">{snapshot.advances} Adv</strong> /{' '}
                 <strong className="text-rose-400">{snapshot.declines} Dec</strong> ({snapshot.breadthPct}% Bullish)
               </span>
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
-              {snapshot.quotes.slice(0, 7).map((q) => (
+            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2">
+              {snapshot.quotes.slice(0, 8).map((q) => (
                 <button
                   key={q.symbol}
                   type="button"
                   onClick={() => {
-                    setSymbol(q.symbol === 'INDIAVIX' ? 'NIFTY' : q.symbol);
-                    if (q.symbol !== 'INDIAVIX') runCouncil(q.symbol);
+                    const next = q.symbol === 'INDIAVIX' ? 'NIFTY' : q.symbol;
+                    setSymbol(next);
+                    if (q.symbol !== 'INDIAVIX') runCouncil(next, timeframe);
                   }}
                   className={`p-2.5 rounded-xl border text-left transition-all ${
                     symbol === q.symbol
@@ -263,7 +286,7 @@ export default function QuantIndiaPage() {
           </div>
         )}
 
-        {/* Controls Strip */}
+        {/* Symbol, Timeframes (1m -> 1wk), Capital & Risk */}
         <div className="pt-2 flex flex-wrap items-center gap-3 text-xs">
           <div className="flex items-center gap-2">
             <span className="text-slate-400 font-bold">Ticker:</span>
@@ -271,7 +294,7 @@ export default function QuantIndiaPage() {
               value={symbol}
               onChange={(e) => {
                 setSymbol(e.target.value);
-                runCouncil(e.target.value);
+                runCouncil(e.target.value, timeframe);
               }}
               className="px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-white font-mono font-bold"
             >
@@ -281,14 +304,17 @@ export default function QuantIndiaPage() {
             </select>
           </div>
 
-          <div className="flex items-center gap-2">
-            <span className="text-slate-400 font-bold">Timeframe:</span>
-            {(['5m', '15m', '1h'] as const).map((tf) => (
+          <div className="flex items-center gap-1 flex-wrap">
+            <span className="text-slate-400 font-bold mr-1">Timeframe:</span>
+            {SUPPORTED_TFS.map((tf) => (
               <button
                 key={tf}
                 type="button"
-                onClick={() => setTimeframe(tf)}
-                className={`px-2.5 py-1 rounded-lg font-mono font-bold border ${
+                onClick={() => {
+                  setTimeframe(tf);
+                  runCouncil(symbol, tf);
+                }}
+                className={`px-2 py-1 rounded-lg font-mono font-bold border ${
                   timeframe === tf
                     ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500'
                     : 'bg-slate-950 text-slate-400 border-slate-800'
@@ -300,7 +326,7 @@ export default function QuantIndiaPage() {
           </div>
 
           <div className="flex items-center gap-2">
-            <span className="text-slate-400 font-bold">Desk Capital (₹):</span>
+            <span className="text-slate-400 font-bold">Capital (₹):</span>
             <input
               type="number"
               min={50000}
@@ -312,7 +338,7 @@ export default function QuantIndiaPage() {
           </div>
 
           <div className="flex items-center gap-2">
-            <span className="text-slate-400 font-bold">Risk/Trade (%):</span>
+            <span className="text-slate-400 font-bold">Risk (%):</span>
             <input
               type="number"
               min={0.1}
@@ -327,18 +353,17 @@ export default function QuantIndiaPage() {
       </div>
 
       {error && (
-        <div className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/40 text-xs font-mono text-rose-300">
-          {error}
-        </div>
+        <div className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/40 text-xs font-mono text-rose-300">{error}</div>
       )}
 
       {/* Navigation Tabs */}
       <div className="flex items-center gap-2 flex-wrap border-b border-slate-800 pb-3">
         {[
           { id: 'COUNCIL' as TabKey, label: '10-Agent AI War Room', icon: Bot },
-          { id: 'OPTIONS' as TabKey, label: 'NSE Options Chain & OI Radar', icon: Layers },
-          { id: 'NEWS' as TabKey, label: `Live Market News (${news?.items.length ?? 0})`, icon: Newspaper },
-          { id: 'BACKTEST' as TabKey, label: 'Quant Strategy Lab & Honest Backtester', icon: TrendingUp },
+          { id: 'OPTIONS' as TabKey, label: 'Options Intelligence & Greeks', icon: Layers },
+          { id: 'NEWS' as TabKey, label: `Live News & Macro (${news?.items.length ?? 0})`, icon: Newspaper },
+          { id: 'BACKTEST' as TabKey, label: 'Quant Lab (Walk-Forward & Monte Carlo)', icon: TrendingUp },
+          { id: 'COMPLIANCE' as TabKey, label: 'SEBI Compliance & SaaS Tiers', icon: Scale },
         ].map((t) => {
           const Icon = t.icon;
           const active = activeTab === t.id;
@@ -360,12 +385,11 @@ export default function QuantIndiaPage() {
         })}
       </div>
 
-      {/* Loading skeleton or Active View */}
       {loading && !decision ? (
         <div className="p-12 rounded-2xl bg-slate-900 border border-slate-800 flex flex-col items-center justify-center gap-3 text-slate-400">
           <Activity className="w-8 h-8 animate-pulse text-cyan-400" />
           <p className="text-xs font-mono">
-            Orchestrating 10 Agents across NSE Cash Candles, Option Chain OI, India VIX & Live RSS Wire...
+            Orchestrating 10 Agents across NSE/BSE Candles, Live Option Chain Feeds, RBI/Market RSS Wire & Walk-Forward Quant Models...
           </p>
         </div>
       ) : (
@@ -373,10 +397,13 @@ export default function QuantIndiaPage() {
           {activeTab === 'COUNCIL' && decision && (
             <AgentCouncilPanel
               decision={decision}
+              planTier={planTier}
               executing={executing}
               execFeedback={execFeedback}
               brokerChoice={brokerChoice}
+              executionMode={executionMode}
               onBrokerChoiceChange={setBrokerChoice}
+              onExecutionModeChange={setExecutionMode}
               onExecutePaperDecision={handleExecuteDecision}
             />
           )}
@@ -386,7 +413,7 @@ export default function QuantIndiaPage() {
               chain={optionChain}
               onSelectSymbol={(ocSym) => {
                 setSymbol(ocSym);
-                runCouncil(ocSym);
+                runCouncil(ocSym, timeframe);
               }}
             />
           )}
@@ -394,8 +421,10 @@ export default function QuantIndiaPage() {
           {activeTab === 'NEWS' && news && <NewsIntelligencePanel news={news} />}
 
           {activeTab === 'BACKTEST' && (
-            <NseBacktestPanel defaultSymbol={symbol} initialResult={bestBacktest} />
+            <NseBacktestPanel defaultSymbol={symbol} planTier={planTier} initialResult={bestBacktest} />
           )}
+
+          {activeTab === 'COMPLIANCE' && <IndiaCompliancePanel currentPlanTier={planTier} />}
         </>
       )}
 

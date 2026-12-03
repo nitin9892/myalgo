@@ -38,7 +38,8 @@ export async function POST(request: Request) {
       allowed_brokers,
       allowed_strategies,
       allowed_timeframes,
-      commission_rate
+      commission_rate,
+      plan_tier = 'PRO'
     } = body;
     if (!code) {
       return NextResponse.json({ error: 'Token code is required' }, { status: 400 });
@@ -53,7 +54,8 @@ export async function POST(request: Request) {
       allowed_brokers,
       allowed_strategies,
       commission_rate !== undefined ? Number(commission_rate) : 20,
-      allowed_timeframes
+      allowed_timeframes,
+      plan_tier
     );
 
     if (!result.success) {
