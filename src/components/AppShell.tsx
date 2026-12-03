@@ -13,7 +13,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [killSwitchActive, setKillSwitchActive] = useState(false);
   const isAdminPath = pathname.startsWith('/admin');
-  const isRbacDemoPath = pathname.startsWith('/rbac-demo');
   const { showConfirm, showAlert } = useModal();
   const { theme, toggleTheme } = useTheme();
 
@@ -89,10 +88,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     } catch {}
   };
 
-  if (isRbacDemoPath) {
-    return <main className="min-h-screen w-full bg-[#06090f]">{children}</main>;
-  }
-
   if (isAdminPath) {
     return (
       <main className="min-h-screen w-full bg-slate-950 p-4 sm:p-6 md:p-10">
@@ -112,7 +107,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
             <div>
               <span className="font-bold text-white text-base">MyAlgo</span>
-              <span className="text-[10px] text-emerald-400 block -mt-1 font-medium">Auto Engine</span>
+              <span className="text-[10px] text-emerald-400 block -mt-1 font-medium">AI Quant India</span>
             </div>
           </div>
 

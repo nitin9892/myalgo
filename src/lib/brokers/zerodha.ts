@@ -1,5 +1,5 @@
 import { IBrokerAdapter, Candle, OrderRequest, OrderResult, Position } from './types';
-import { fetchRealHistoricalCandles } from '../backtest/engine';
+import { fetchIndiaHistoricalCandles as fetchRealHistoricalCandles } from '../india/marketFeed';
 
 /**
  * Zerodha Kite Connect v3 Adapter (https://kite.trade/docs/connect/v3/)

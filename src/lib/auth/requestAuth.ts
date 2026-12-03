@@ -80,26 +80,24 @@ export async function requireAuthorizedUser(
   };
 }
 
-export function normalizeBrokerPermissionName(broker: string): 'DELTA' | 'DHAN' | 'MT5' {
+export function normalizeBrokerPermissionName(
+  broker: string
+): 'OPENALGO' | 'UPSTOX' | 'ZERODHA' | 'DHAN' | 'ANGELONE' {
   const b = (broker || '').toUpperCase().trim();
-  if (b === 'METATRADER' || b === 'MT5') return 'MT5';
+  if (b === 'UPSTOX') return 'UPSTOX';
+  if (b === 'ZERODHA' || b === 'KITE') return 'ZERODHA';
+  if (b === 'ANGELONE' || b === 'ANGEL') return 'ANGELONE';
   if (b === 'DHAN') return 'DHAN';
-  return 'DELTA';
+  return 'OPENALGO';
 }
 
 export function isBrokerAllowedForUser(auth: RequestAuthResult, broker: string): boolean {
   if (auth.isAdmin || !auth.token?.allowed_brokers || auth.token.allowed_brokers.length === 0) {
     return true;
   }
-  const upper = (broker || '').toUpperCase().trim();
-  if (
-    (upper === 'UPSTOX' || upper === 'OPENALGO' || upper === 'ZERODHA' || upper === 'ANGELONE') &&
-    auth.token.allowed_brokers.includes('DHAN')
-  ) {
-    return true;
-  }
   const normalized = normalizeBrokerPermissionName(broker);
-  return auth.token.allowed_brokers.includes(normalized);
+  const list = auth.token.allowed_brokers as string[];
+  return list.includes(normalized) || list.includes('DHAN');
 }
 
 const PLAN_ORDER: Record<'BASIC' | 'PRO' | 'PREMIUM' | 'INSTITUTIONAL', number> = {

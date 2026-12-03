@@ -15,10 +15,10 @@ export interface RiskSettings {
 }
 
 export const DEFAULT_RISK_SETTINGS: RiskSettings = {
-  walletBalance: 100000, // ₹1,00,000 default balance
-  maxDailyLossPct: 15.0, // Max 15% overall loss per day
-  perTradeRiskPct: 5.0,  // 5% risk per trade
-  maxOpenTrades: 2,
+  walletBalance: 300000, // ₹3,00,000 default ₹1–5L Indian desk balance
+  maxDailyLossPct: 1.5, // Max 1.5% overall loss per day
+  perTradeRiskPct: 0.5, // 0.5% risk per trade
+  maxOpenTrades: 3,
   killSwitchActive: false,
   killSwitchReason: null,
   autoSyncWallet: true,
@@ -64,7 +64,7 @@ export function getISTCycleInfo() {
 
 /**
  * Calculates dynamic position size / lot size based on account balance,
- * per-trade risk percentage, and exact stop-loss distance across Crypto, Indian F&O, Equities & Forex.
+ * per-trade risk percentage, and exact stop-loss distance for Indian NSE Equities & F&O.
  */
 export function calculateDynamicPositionSize(
   walletBalance: number,
@@ -74,37 +74,28 @@ export function calculateDynamicPositionSize(
   broker: BrokerType
 ): { quantity: number; riskAmount: number; effectiveRisk: number } {
   const sym = symbol.toUpperCase();
-  const isForex = broker === 'METATRADER' && !sym.includes('NAS') && !sym.includes('US30') && !sym.includes('XAU');
-  const minSlClamp = isForex ? 0.0001 : 0.01;
-  const safeSlPoints = Math.max(minSlClamp, Math.abs(slPoints));
+  const safeSlPoints = Math.max(0.05, Math.abs(slPoints));
   const riskAmount = Math.max(1, walletBalance * (perTradeRiskPct / 100));
 
-  let rawQuantity = riskAmount / safeSlPoints;
+  const rawQuantity = riskAmount / safeSlPoints;
   let finalQuantity = Math.max(1, Math.floor(rawQuantity));
 
-  if (broker === 'DHAN') {
-    if (sym.includes('NIFTY') && !sym.includes('BANK')) {
-      const lotSize = 75;
-      const lots = Math.max(1, Math.floor(rawQuantity / lotSize));
-      finalQuantity = lots * lotSize;
-    } else if (sym.includes('BANKNIFTY')) {
-      const lotSize = 30;
-      const lots = Math.max(1, Math.floor(rawQuantity / lotSize));
-      finalQuantity = lots * lotSize;
-    } else {
-      finalQuantity = Math.max(1, Math.floor(rawQuantity));
-    }
-  } else if (broker === 'DELTA' || sym.includes('BTC') || sym.includes('ETH') || sym.includes('SOL') || sym.includes('XRP')) {
-    // Delta India crypto contracts: allow fractional precision where small accounts apply, or min 0.001
-    finalQuantity = rawQuantity >= 1 ? Math.floor(rawQuantity) : Math.max(0.001, Number(rawQuantity.toFixed(3)));
-  } else if (broker === 'METATRADER') {
-    // 1 standard FX lot = 100,000 units ($10/pip) -> micro lot step 0.01
-    const unitPerLot = sym.includes('XAU') ? 100 : (sym.includes('US30') || sym.includes('NAS') ? 1 : 100000);
-    const lotVolume = Math.max(0.01, Math.round((riskAmount / (safeSlPoints * unitPerLot)) * 100) / 100);
-    finalQuantity = Math.min(10.0, lotVolume);
+  if (sym.includes('NIFTY') && !sym.includes('BANK') && !sym.includes('FIN') && !sym.includes('MID')) {
+    const lotSize = 75;
+    finalQuantity = Math.max(1, Math.floor(rawQuantity / lotSize)) * lotSize;
+  } else if (sym.includes('BANKNIFTY')) {
+    const lotSize = 30;
+    finalQuantity = Math.max(1, Math.floor(rawQuantity / lotSize)) * lotSize;
+  } else if (sym.includes('FINNIFTY')) {
+    const lotSize = 65;
+    finalQuantity = Math.max(1, Math.floor(rawQuantity / lotSize)) * lotSize;
+  } else if (sym.includes('MIDCPNIFTY')) {
+    const lotSize = 120;
+    finalQuantity = Math.max(1, Math.floor(rawQuantity / lotSize)) * lotSize;
   }
 
   const effectiveRisk = finalQuantity * safeSlPoints;
+  void broker;
 
   return {
     quantity: finalQuantity,
@@ -114,7 +105,7 @@ export function calculateDynamicPositionSize(
 }
 
 /**
- * Smart Balance-Aware Leverage Calculator
+ * Smart Balance-Aware MIS Leverage Calculator (capped strictly for Indian NSE ₹1–5L accounts)
  */
 export function calculateSmartLeverage(
   walletBalance: number,
@@ -123,34 +114,18 @@ export function calculateSmartLeverage(
   broker: BrokerType,
   symbol: string
 ): { leverage: number; reason: string } {
-  const safeEntry = Math.max(0.0001, Math.abs(entryPrice));
-  const slDist = Math.max(0.00001, Math.abs(entryPrice - stopLossPrice));
+  const safeEntry = Math.max(1, Math.abs(entryPrice));
+  const slDist = Math.max(0.05, Math.abs(entryPrice - stopLossPrice));
   const slPct = (slDist / safeEntry) * 100;
 
-  // Liquidation distance protection: ensure liquidation is >= 3.5x beyond SL
-  const maxSafeFromSL = Math.max(2, Math.floor(100 / (Math.max(0.15, slPct) * 3.5)));
-
-  let balanceCap = 25;
-  if (walletBalance < 25000) {
-    balanceCap = 10;
-  } else if (walletBalance < 100000) {
-    balanceCap = 20;
-  } else {
-    balanceCap = 50;
-  }
-
-  let brokerMax = 50;
-  const sym = symbol.toUpperCase();
-  if (broker === 'DELTA') {
-    brokerMax = (sym.includes('BTC') || sym.includes('ETH')) ? 100 : 50;
-  } else if (broker === 'DHAN') {
-    brokerMax = 5;
-  } else if (broker === 'METATRADER') {
-    brokerMax = 30;
-  }
+  const maxSafeFromSL = Math.max(1, Math.floor(100 / (Math.max(0.25, slPct) * 3.5)));
+  const balanceCap = walletBalance < 150000 ? 2 : 3;
+  const brokerMax = 3; // SEBI MIS intraday margin ceiling compliance
+  void broker;
+  void symbol;
 
   const finalLeverage = Math.max(1, Math.min(brokerMax, maxSafeFromSL, balanceCap));
-  const reason = `Smart Leverage: ${finalLeverage}x (SL: ${slPct.toFixed(2)}% | Balance: ₹${Math.round(walletBalance).toLocaleString('en-IN')})`;
+  const reason = `Smart NSE Leverage: ${finalLeverage}x (SL: ${slPct.toFixed(2)}% | Capital: ₹${Math.round(walletBalance).toLocaleString('en-IN')})`;
 
   return { leverage: finalLeverage, reason };
 }

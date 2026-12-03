@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAuthorizedUser } from '@/lib/auth/requestAuth';
-import { fetchRealHistoricalCandles } from '@/lib/backtest/engine';
+import { fetchIndiaHistoricalCandles as fetchRealHistoricalCandles } from '@/lib/india/marketFeed';
 import { fetchIndiaMarketSnapshot, fetchNseOptionChain } from '@/lib/india/nseData';
 import { fetchIndiaMarketNews } from '@/lib/india/newsFeed';
 import { runTenAgentCouncil } from '@/lib/india/agentsCouncil';

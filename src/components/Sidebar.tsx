@@ -24,13 +24,10 @@ import { useModal } from '@/context/ModalContext';
 import { useTheme } from '@/context/ThemeContext';
 
 const navItems = [
-  { name: 'Dashboard', href: '/', icon: LayoutDashboard },
-  { name: 'AI Quant India (NSE)', href: '/quant-india', icon: Cpu },
-  { name: 'Live Chart', href: '/chart', icon: BarChart2 },
-  { name: 'Forward Testing', href: '/forward-test', icon: PlayCircle },
-  { name: 'Brokers & APIs', href: '/brokers', icon: Wallet },
-  { name: 'Logs & Audit', href: '/logs', icon: Terminal },
-  { name: 'RBAC Terminal Demo', href: '/rbac-demo', icon: ShieldCheck },
+  { name: 'AI Command Desk', href: '/', icon: Cpu },
+  { name: 'Brokers & API Vault', href: '/brokers', icon: Wallet },
+  { name: 'Audit & Decision Logs', href: '/logs', icon: Terminal },
+  { name: 'SaaS & Admin Console', href: '/admin', icon: ShieldCheck },
 ];
 
 interface SidebarProps {

@@ -4,7 +4,7 @@ import {
   calculatePivotPoints,
   calculateSupertrendSeries,
   calculateVolumeProfile,
-} from '../strategy/indicators';
+} from './indicators';
 import {
   AgentAssessment,
   AgentMessage,

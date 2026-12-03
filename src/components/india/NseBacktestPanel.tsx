@@ -9,6 +9,7 @@ interface NseBacktestPanelProps {
   defaultSymbol: string;
   planTier: string;
   initialResult: NseBacktestResult | null;
+  adminHeaders?: Record<string, string>;
 }
 
 const SYMBOLS = [
@@ -27,7 +28,7 @@ const SYMBOLS = [
   'BAJFINANCE',
 ];
 
-export function NseBacktestPanel({ defaultSymbol, planTier, initialResult }: NseBacktestPanelProps) {
+export function NseBacktestPanel({ defaultSymbol, planTier, initialResult, adminHeaders }: NseBacktestPanelProps) {
   const [strategyId, setStrategyId] = useState<NseStrategyId>('NSE_EMA_MOMENTUM');
   const [instrumentSegment, setInstrumentSegment] =
     useState<NseStrategyParams['instrumentSegment']>('EQUITY_INTRADAY');
@@ -54,7 +55,8 @@ export function NseBacktestPanel({ defaultSymbol, planTier, initialResult }: Nse
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          ...(token ? { 'x-access-token': token } : {}),
+          ...(adminHeaders || {}),
+          ...(!adminHeaders && token ? { 'x-access-token': token } : {}),
         },
         body: JSON.stringify({
           strategyId,

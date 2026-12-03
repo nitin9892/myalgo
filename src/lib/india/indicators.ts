@@ -100,7 +100,7 @@ export function calculateSupertrend(candles: Candle[], period: number = 10, mult
   };
 }
 
-// Average True Range (ATR) - supports Wilder (default) or Exponential (cTrader EMA ATR)
+// Average True Range (ATR) - supports Wilder (default) or Exponential (EMA ATR)
 export function calculateATR(
   candles: Candle[],
   period: number = 14,

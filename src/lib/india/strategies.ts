@@ -6,8 +6,8 @@ import {
   calculateEMA,
   calculateMACD,
   calculateRSI,
-} from '../strategy/indicators';
-import { fetchRealHistoricalCandles } from '../backtest/engine';
+} from './indicators';
+import { fetchIndiaHistoricalCandles as fetchRealHistoricalCandles } from './marketFeed';
 import {
   IndianStatutoryCostBreakdown,
   MonteCarloResult,

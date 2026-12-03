@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { getAllAccessTokens } from '@/lib/auth/tokenStorage';
-import { loadForwardTestStateAsync, cleanUserId } from '@/lib/forward_test/store';
+import { cleanUserId } from '@/lib/brokers/store';
 import { getAdminSupabase } from '@/lib/supabase';
 import { getSafeDataDir } from '@/lib/storage/dataDir';
 
@@ -137,14 +137,25 @@ export async function getAllUserCommissionReports(): Promise<{
   let aggregateSettled = 0;
   let aggregatePending = 0;
 
+  const supabase = getAdminSupabase();
+  let allClosedTrades: any[] = [];
+  try {
+    const { data } = await supabase
+      .from('trades')
+      .select('pnl, status, exit_time, entry_time, notes')
+      .eq('status', 'CLOSED')
+      .order('exit_time', { ascending: false })
+      .limit(1000);
+    allClosedTrades = data || [];
+  } catch {}
+
   for (const t of tokens) {
     const cleanId = cleanUserId(t.code);
     const override = settings.userOverrides[cleanId] || {};
     const commissionRate = override.commissionRate ?? t.commission_rate ?? settings.defaultCommissionRate ?? 20;
 
-    // Load individual user's trades (from Supabase-backed isolated forward test state)
-    const forwardState = await loadForwardTestStateAsync(cleanId);
-    const closed = forwardState.closedTrades || [];
+    // Load individual user's closed Indian Market trades scoped by [UID:...]
+    const closed = allClosedTrades.filter((tr) => String(tr.notes || '').includes(`[UID:${cleanId}]`));
 
     let grossProfit = 0;
     let grossLoss = 0;
@@ -156,7 +167,7 @@ export async function getAllUserCommissionReports(): Promise<{
     const todayDateStr = new Date().toISOString().slice(0, 10);
 
     for (const tr of closed) {
-      const pnl = Number(tr.realizedPnl || 0);
+      const pnl = Number(tr.pnl || 0);
       if (pnl > 0) {
         grossProfit += pnl;
         wins++;
@@ -165,12 +176,13 @@ export async function getAllUserCommissionReports(): Promise<{
         losses++;
       }
 
-      if (tr.exitTime && tr.exitTime.includes(todayDateStr)) {
+      const exitTs = tr.exit_time || tr.entry_time;
+      if (exitTs && String(exitTs).includes(todayDateStr)) {
         todayPnl += pnl;
       }
 
-      if (!lastTradeTime && tr.exitTime) {
-        lastTradeTime = tr.exitTime;
+      if (!lastTradeTime && exitTs) {
+        lastTradeTime = String(exitTs);
       }
     }
 
@@ -214,7 +226,7 @@ export async function getAllUserCommissionReports(): Promise<{
       lastSettledAt: override.lastSettledAt || null,
       settlementNotes: override.settlementNotes || '',
       lastTradeTime,
-      virtualWalletBalance: forwardState.wallet?.balance || 100000,
+      virtualWalletBalance: 300000,
       currency: 'INR',
       createdAt: t.created_at,
     });

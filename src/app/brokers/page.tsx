@@ -17,7 +17,7 @@ import { useModal } from '@/context/ModalContext';
 import { RegulatoryDisclaimer } from '@/components/RegulatoryDisclaimer';
 
 interface BrokerConfig {
-  id: 'DHAN' | 'DELTA' | 'METATRADER' | 'UPSTOX' | 'OPENALGO' | 'ZERODHA' | 'ANGELONE';
+  id: 'DHAN' | 'UPSTOX' | 'OPENALGO' | 'ZERODHA' | 'ANGELONE';
   code: 'Broker A' | 'Broker B' | 'Broker C' | 'Broker D' | 'Broker E' | 'Broker F' | 'Broker G';
   name: string;
   title: string;
@@ -48,7 +48,7 @@ export default function BrokersPage() {
       if (savedPerms) {
         const parsed = JSON.parse(savedPerms);
         if (parsed.allowed_brokers && Array.isArray(parsed.allowed_brokers) && parsed.allowed_brokers.length > 0) {
-          setAllowedBrokers(parsed.allowed_brokers.map((b: string) => (b === 'MT5' ? 'METATRADER' : b)));
+          setAllowedBrokers(parsed.allowed_brokers);
         }
       }
     } catch {}
@@ -87,8 +87,6 @@ export default function BrokersPage() {
 
   const [credentials, setCredentials] = useState<Record<string, Record<string, string>>>({
     DHAN: { clientId: '', accessToken: '' },
-    DELTA: { apiKey: '', apiSecret: '', region: 'INDIA' },
-    METATRADER: { bridgeSecret: '', metaApiToken: '', metaApiAccountId: '' },
     UPSTOX: { accessToken: '' },
     OPENALGO: { apiKey: '', host: 'http://127.0.0.1:5000' },
     ZERODHA: { apiKey: '', accessToken: '' },
@@ -201,23 +199,6 @@ export default function BrokersPage() {
 
   const brokers: BrokerConfig[] = [
     {
-      id: 'DELTA',
-      code: 'Broker A',
-      name: 'Delta Exchange (Crypto Perpetuals)',
-      title: 'Direct Crypto Futures with HMAC Signing (BTC, ETH, SOL, XRP)',
-      badge: 'BTC • ETH • SOL • XRP',
-      defaultSymbol: 'BTCUSD',
-      defaultQty: 1,
-      defaultLeverage: 10,
-      testSymbols: ['BTCUSD', 'ETHUSD', 'SOLUSD', 'XRPUSD'],
-      docsUrl: 'https://docs.delta.exchange',
-      fields: [
-        { key: 'apiKey', label: 'Delta API Key', placeholder: 'delta_api_key_...' },
-        { key: 'apiSecret', label: 'Delta API Secret', placeholder: 'delta_secret_...', isSecret: true },
-      ],
-      note: 'Delta Settings > API Keys: Enable "Read" & "Trade" permissions and whitelist the Server Public IP shown above (or keep IP blank if unrestricted).',
-    },
-    {
       id: 'DHAN',
       code: 'Broker B',
       name: 'DhanHQ API (Indian NSE/BSE)',
@@ -233,24 +214,6 @@ export default function BrokersPage() {
         { key: 'accessToken', label: 'Dhan 24hr Access Token (JWT)', placeholder: 'eyJhbGciOi...', isSecret: true },
       ],
       note: 'Generate your 24-hour Access Token from Dhan Web > My Profile > DhanHQ Trading APIs.',
-    },
-    {
-      id: 'METATRADER',
-      code: 'Broker C',
-      name: 'MetaTrader 5 (MT5 Cloud & Local Bridge)',
-      title: 'MetaApi Cloud REST Execution or Windows IPC Runner',
-      badge: 'EURUSD • XAUUSD • NAS100 • US30',
-      defaultSymbol: 'EURUSD',
-      defaultQty: 0.01,
-      defaultLeverage: 10,
-      testSymbols: ['EURUSD', 'XAUUSD', 'NAS100', 'US30'],
-      docsUrl: 'https://www.mql5.com/en/docs/python_metatrader5',
-      fields: [
-        { key: 'metaApiToken', label: 'MetaApi Cloud Auth Token (Cloud MT5)', placeholder: 'metaapi-token-...', isSecret: true },
-        { key: 'metaApiAccountId', label: 'MetaApi Account ID (Cloud MT5)', placeholder: 'account-uuid-...' },
-        { key: 'bridgeSecret', label: 'Local Windows Bridge Secret (Optional IPC)', placeholder: 'your-bridge-secret', isSecret: true },
-      ],
-      note: 'Connect using MetaApi Cloud (Token + Account ID) OR run "python mt5_bridge/mt5_runner.py" on Windows with your Bridge Secret.',
     },
     {
       id: 'UPSTOX',
@@ -440,34 +403,40 @@ export default function BrokersPage() {
     setFiringOrder(broker.id);
     const rawTok = getRawToken();
     try {
-      const res = await fetch('/api/orders/direct', {
+      const res = await fetch('/api/india/execute', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           'x-access-token': rawTok,
         },
         body: JSON.stringify({
-          broker: broker.id,
           symbol: symbolToTrade,
-          side: 'BUY',
+          action: 'BUY',
           quantity: broker.defaultQty,
-          isPaper: paperModeOrder,
-          leverage: broker.defaultLeverage,
+          strategyName: 'Direct Verification Order',
+          brokerType: broker.id,
+          executionMode: paperModeOrder ? 'PAPER' : 'AUTO_EXECUTION',
+          paperTrade: paperModeOrder,
           credentials: credentials[broker.id],
         }),
       });
       const data = await res.json();
+      const resolvedMessage =
+        data.message ||
+        data.order?.message ||
+        data.error ||
+        (data.success ? `Order executed for ${symbolToTrade}!` : 'Order Failed');
       setOrderStatus((prev) => ({
         ...prev,
         [broker.id]: {
           success: Boolean(data.success),
-          message: data.message || (data.success ? `Order executed for ${symbolToTrade}!` : 'Order Failed'),
+          message: resolvedMessage,
         },
       }));
 
       await showAlert({
         title: data.success ? 'Order Executed' : 'Order Rejected',
-        message: data.message || (data.success ? `Test Order placed for ${symbolToTrade}!` : 'Order Failed'),
+        message: resolvedMessage,
         type: data.success ? 'success' : 'danger',
       });
     } catch (err: any) {
@@ -497,9 +466,7 @@ export default function BrokersPage() {
   const connectedBroker = accessibleBrokers.find((b) => testStatus[b.id]?.success);
   const displayedBrokers = (connectedBroker && !showAllBrokers) ? [connectedBroker] : accessibleBrokers;
 
-  const showDeltaSetup = accessibleBrokers.some((b) => b.id === 'DELTA');
   const showDhanSetup = accessibleBrokers.some((b) => b.id === 'DHAN');
-  const showMt5Setup = accessibleBrokers.some((b) => b.id === 'METATRADER');
 
   return (
     <div className="space-y-6 max-w-4xl">
@@ -535,7 +502,7 @@ export default function BrokersPage() {
       </div>
 
       {/* Server IP Whitelisting Box (filtered strictly by licensed brokers) */}
-      {(showDeltaSetup || showDhanSetup) && (
+      {showDhanSetup && (
         <div className="p-5 rounded-2xl bg-gradient-to-r from-slate-900 via-cyan-950/20 to-slate-900 border border-slate-800 shadow-xl space-y-3">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
@@ -576,19 +543,9 @@ export default function BrokersPage() {
               <HelpCircle className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
               <span>API Setup Instructions:</span>
             </div>
-            {showDeltaSetup && (
-              <p className="pl-5 leading-relaxed">
-                • <strong>Delta Exchange:</strong> Enable <strong>&quot;Read&quot;</strong> and <strong>&quot;Trade&quot;</strong> scopes and add server IP <code className="text-emerald-400 font-mono font-bold bg-slate-900 px-1.5 py-0.5 rounded">{serverIp}</code> in Whitelisted IPs.
-              </p>
-            )}
             {showDhanSetup && (
               <p className="pl-5 leading-relaxed">
                 • <strong>DhanHQ:</strong> Generate your 24-Hour Access Token from Dhan Web &gt; My Profile &gt; DhanHQ APIs, and enter your 10-digit Client ID.
-              </p>
-            )}
-            {showMt5Setup && (
-              <p className="pl-5 leading-relaxed">
-                • <strong>MetaTrader 5:</strong> Connect using MetaApi Cloud credentials OR run the local Python MT5 runner with your Bridge Secret.
               </p>
             )}
           </div>
@@ -648,7 +605,7 @@ export default function BrokersPage() {
                     </span>
                     <div className="text-2xl font-black text-emerald-400 font-mono">
                       {status.balanceDisplay || (status.balance !== undefined
-                        ? `${status.currency === 'USD' ? '$' : '₹'}${Number(status.balance).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${status.currency || 'INR'}`
+                        ? `₹${Number(status.balance).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${status.currency || 'INR'}`
                         : '₹0.00 INR')}
                     </div>
                     <span className="text-[11px] text-emerald-400/80 flex items-center gap-1">
@@ -686,7 +643,7 @@ export default function BrokersPage() {
                           disabled={firingOrder === broker.id}
                           className="py-2 px-1.5 text-[11px] font-black rounded-lg transition-all shadow bg-amber-500 hover:bg-amber-400 text-slate-950 disabled:opacity-50 text-center active:scale-95"
                         >
-                          {sym.replace('USD', '')}
+                          {sym}
                         </button>
                       ))}
                     </div>
@@ -731,36 +688,6 @@ export default function BrokersPage() {
                   API Docs <ExternalLink className="w-3 h-3" />
                 </a>
               </div>
-
-              {broker.id === 'DELTA' && (
-                <div className="p-3 bg-slate-950/60 rounded-xl border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-                  <span className="text-slate-300 font-semibold">Account Region:</span>
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <button
-                      type="button"
-                      onClick={() => updateCred('DELTA', 'region', 'INDIA')}
-                      className={`px-3 py-1.5 rounded-lg border font-semibold transition-all ${
-                        credentials.DELTA?.region !== 'GLOBAL'
-                          ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/50'
-                          : 'bg-slate-900 text-slate-400 border-slate-800'
-                      }`}
-                    >
-                      Delta India (india.delta.exchange)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => updateCred('DELTA', 'region', 'GLOBAL')}
-                      className={`px-3 py-1.5 rounded-lg border font-semibold transition-all ${
-                        credentials.DELTA?.region === 'GLOBAL'
-                          ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/50'
-                          : 'bg-slate-900 text-slate-400 border-slate-800'
-                      }`}
-                    >
-                      Delta Global (delta.exchange)
-                    </button>
-                  </div>
-                </div>
-              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
                 {broker.fields.map((field) => (

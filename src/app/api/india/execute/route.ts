@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { isBrokerAllowedForUser, isPlanTierAtLeast, requireAuthorizedUser } from '@/lib/auth/requestAuth';
 import { getBrokerAdapter } from '@/lib/brokers';
 import { BrokerType } from '@/lib/brokers/types';
-import { loadUserBrokerCredsAsync } from '@/lib/brokers/store';
+import { loadUserBrokerCredsAsync, resolveUnmaskedCredentials } from '@/lib/brokers/store';
 import { getRiskConfiguration } from '@/lib/risk/engine';
 import { getAdminSupabase } from '@/lib/supabase';
 
@@ -16,13 +16,6 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         { success: false, error: auth.error || 'Unauthorized access code.' },
         { status: 401 }
-      );
-    }
-
-    if (!isBrokerAllowedForUser(auth, 'DHAN')) {
-      return NextResponse.json(
-        { success: false, error: 'Indian NSE broker access is not enabled on your license token.' },
-        { status: 403 }
       );
     }
 
@@ -41,7 +34,18 @@ export async function POST(request: NextRequest) {
       vetoedByRiskGuardian = false,
       auditId = '',
       idempotencyKey = '',
+      credentials: requestCredentials,
     } = body;
+
+    const allowedBrokers: BrokerType[] = ['OPENALGO', 'UPSTOX', 'ZERODHA', 'ANGELONE', 'DHAN'];
+    const chosenBroker: BrokerType = allowedBrokers.includes(brokerType) ? brokerType : 'OPENALGO';
+
+    if (!isBrokerAllowedForUser(auth, chosenBroker)) {
+      return NextResponse.json(
+        { success: false, error: `Indian NSE broker (${chosenBroker}) is not enabled on your license token.` },
+        { status: 403 }
+      );
+    }
 
     if (idempotencyKey) {
       const scopedKey = `${auth.userId}:${idempotencyKey}`;
@@ -85,11 +89,9 @@ export async function POST(request: NextRequest) {
       action === 'SELL' || action === 'BEAR_CALL_SPREAD' || action === 'EXIT_POSITION' ? 'SELL' : 'BUY';
     const qty = Math.max(1, Math.round(Number(quantity || 1)));
 
-    const allowedBrokers: BrokerType[] = ['OPENALGO', 'UPSTOX', 'ZERODHA', 'ANGELONE', 'DHAN'];
-    const chosenBroker: BrokerType = allowedBrokers.includes(brokerType) ? brokerType : 'OPENALGO';
-
     const userCreds = await loadUserBrokerCredsAsync(auth.userId);
-    const adapter = getBrokerAdapter(chosenBroker, userCreds[chosenBroker]);
+    const effectiveCreds = resolveUnmaskedCredentials(requestCredentials, userCreds[chosenBroker]);
+    const adapter = getBrokerAdapter(chosenBroker, effectiveCreds);
 
     const cleanWs = workspaceMode === 'SAAS_TENANT' ? 'SAAS_TENANT' : 'PERSONAL_PROP';
     const algoTag = `AQI_${auth.userId.slice(0, 8)}_${(auditId || Date.now().toString(36)).slice(0, 10)}`;
@@ -136,6 +138,7 @@ export async function POST(request: NextRequest) {
 
     const payload = {
       success: true,
+      message: orderResult.message || `${isPaper ? 'PAPER' : 'LIVE'} order placed via ${chosenBroker} [${algoTag}]`,
       isPaper,
       executionMode,
       workspaceMode: cleanWs,

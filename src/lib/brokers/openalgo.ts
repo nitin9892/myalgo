@@ -1,5 +1,5 @@
 import { IBrokerAdapter, Candle, OrderRequest, OrderResult, Position } from './types';
-import { fetchRealHistoricalCandles } from '../backtest/engine';
+import { fetchIndiaHistoricalCandles as fetchRealHistoricalCandles } from '../india/marketFeed';
 
 /**
  * OpenAlgo Python-Bridge Compatible Adapter (https://docs.openalgo.in)

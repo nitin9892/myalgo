@@ -5,8 +5,8 @@ import { ModalProvider } from '@/context/ModalContext';
 import { ThemeProvider } from '@/context/ThemeContext';
 
 export const metadata: Metadata = {
-  title: 'Phantom Quant | Autonomous Algorithmic Terminal',
-  description: 'Institutional Multi-Asset Algorithmic Trading & Forward-Testing Engine',
+  title: 'AI Quant India | Institutional Equity & F&O Algo Terminal',
+  description: '10-Agent Collaborative AI Trading Terminal & SaaS Engine for NSE & BSE Equity, Futures, and Options',
 };
 
 const themeInitScript = `

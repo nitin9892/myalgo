@@ -1,5 +1,5 @@
 import { IBrokerAdapter, Candle, OrderRequest, OrderResult, Position } from './types';
-import { fetchRealHistoricalCandles } from '../backtest/engine';
+import { fetchIndiaHistoricalCandles as fetchRealHistoricalCandles } from '../india/marketFeed';
 
 const DEFAULT_UPSTOX_INSTRUMENTS: Record<string, string> = {
   NIFTY: 'NSE_INDEX|Nifty 50',
@@ -76,9 +76,8 @@ export class UpstoxAdapter implements IBrokerAdapter {
 
       return {
         success: true,
-        message: `Connected to Upstox (${json?.data?.user_name || 'Verified'}) • Mode: ${
-          this.liveEnabled ? 'LIVE ELIGIBLE' : 'READ-ONLY RESEARCH'
-        }`,
+        message: `Connected to Upstox (${json?.data?.user_name || 'Verified'}) • Mode: ${this.liveEnabled ? 'LIVE ELIGIBLE' : 'READ-ONLY RESEARCH'
+          }`,
         balance: bal,
         currency: 'INR',
         balanceDisplay: `₹${bal.toLocaleString('en-IN')}`,

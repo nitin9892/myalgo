@@ -13,9 +13,14 @@ export interface AccessToken {
   expires_at: string | null;
   created_at: string;
   created_by?: string;
-  allowed_brokers?: ('DELTA' | 'DHAN' | 'MT5')[];
-  allowed_strategies?: ('Strategy B' | 'Strategy C' | 'Strategy A')[];
-  allowed_timeframes?: ('1m' | '3m' | '5m' | '10m' | '15m' | '1h')[];
+  allowed_brokers?: ('OPENALGO' | 'UPSTOX' | 'ZERODHA' | 'DHAN' | 'ANGELONE')[];
+  allowed_strategies?: (
+    | 'NSE_EMA_MOMENTUM'
+    | 'NSE_ORB_VWAP_ALPHA'
+    | 'NSE_FVG_INSTITUTIONAL'
+    | 'NSE_OPT_REGIME_SPREAD'
+  )[];
+  allowed_timeframes?: ('1m' | '3m' | '5m' | '15m' | '30m' | '1h' | '1d' | '1wk')[];
   commission_rate?: number;
   plan_tier?: 'BASIC' | 'PRO' | 'PREMIUM' | 'INSTITUTIONAL';
 }
@@ -24,48 +29,63 @@ export const MASTER_FALLBACK_TOKENS: AccessToken[] = [
   {
     id: 'master-algo-777',
     code: 'ALGO-MASTER-777',
-    label: 'Master Admin Token',
+    label: 'Master Prop & Admin Token',
     is_active: true,
     max_uses: 99999,
     used_count: 0,
     expires_at: null,
     created_at: '2026-01-01T00:00:00.000Z',
     created_by: 'SYSTEM',
-    allowed_brokers: ['DELTA', 'DHAN', 'MT5'],
-    allowed_strategies: ['Strategy B', 'Strategy C', 'Strategy A'],
-    allowed_timeframes: ['1m', '3m', '5m', '10m', '15m', '1h'],
+    allowed_brokers: ['OPENALGO', 'UPSTOX', 'ZERODHA', 'DHAN', 'ANGELONE'],
+    allowed_strategies: [
+      'NSE_EMA_MOMENTUM',
+      'NSE_ORB_VWAP_ALPHA',
+      'NSE_FVG_INSTITUTIONAL',
+      'NSE_OPT_REGIME_SPREAD',
+    ],
+    allowed_timeframes: ['1m', '3m', '5m', '15m', '30m', '1h', '1d', '1wk'],
     commission_rate: 20,
     plan_tier: 'INSTITUTIONAL',
   },
   {
     id: 'master-vip-2026',
     code: 'VIP-ACCESS-2026',
-    label: 'VIP Trader Pass',
+    label: 'VIP Quant India Pass',
     is_active: true,
     max_uses: 500,
     used_count: 0,
     expires_at: null,
     created_at: '2026-01-01T00:00:00.000Z',
     created_by: 'SYSTEM',
-    allowed_brokers: ['DELTA', 'DHAN', 'MT5'],
-    allowed_strategies: ['Strategy B', 'Strategy C', 'Strategy A'],
-    allowed_timeframes: ['1m', '3m', '5m', '10m', '15m', '1h'],
+    allowed_brokers: ['OPENALGO', 'UPSTOX', 'ZERODHA', 'DHAN', 'ANGELONE'],
+    allowed_strategies: [
+      'NSE_EMA_MOMENTUM',
+      'NSE_ORB_VWAP_ALPHA',
+      'NSE_FVG_INSTITUTIONAL',
+      'NSE_OPT_REGIME_SPREAD',
+    ],
+    allowed_timeframes: ['1m', '3m', '5m', '15m', '30m', '1h', '1d', '1wk'],
     commission_rate: 20,
     plan_tier: 'INSTITUTIONAL',
   },
   {
     id: 'master-nitin-9892',
     code: 'ADMIN-NITIN-9892',
-    label: 'Nitin Super Access',
+    label: 'Nitin Institutional Lead',
     is_active: true,
     max_uses: 99999,
     used_count: 0,
     expires_at: null,
     created_at: '2026-01-01T00:00:00.000Z',
     created_by: 'SYSTEM',
-    allowed_brokers: ['DELTA', 'DHAN', 'MT5'],
-    allowed_strategies: ['Strategy B', 'Strategy C', 'Strategy A'],
-    allowed_timeframes: ['1m', '3m', '5m', '10m', '15m', '1h'],
+    allowed_brokers: ['OPENALGO', 'UPSTOX', 'ZERODHA', 'DHAN', 'ANGELONE'],
+    allowed_strategies: [
+      'NSE_EMA_MOMENTUM',
+      'NSE_ORB_VWAP_ALPHA',
+      'NSE_FVG_INSTITUTIONAL',
+      'NSE_OPT_REGIME_SPREAD',
+    ],
+    allowed_timeframes: ['1m', '3m', '5m', '15m', '30m', '1h', '1d', '1wk'],
     commission_rate: 20,
     plan_tier: 'INSTITUTIONAL',
   },
@@ -143,9 +163,9 @@ export async function getAllAccessTokens(): Promise<AccessToken[]> {
             expires_at: row.expires_at || existing?.expires_at || null,
             created_at: row.created_at || existing?.created_at || new Date().toISOString(),
             created_by: row.created_by || existing?.created_by || 'ADMIN',
-            allowed_brokers: row.allowed_brokers || existing?.allowed_brokers || ['DELTA', 'DHAN', 'MT5'],
-            allowed_strategies: row.allowed_strategies || existing?.allowed_strategies || ['Strategy B', 'Strategy C', 'Strategy A'],
-            allowed_timeframes: row.allowed_timeframes || existing?.allowed_timeframes || ['1m', '3m', '5m', '10m', '15m', '1h'],
+            allowed_brokers: row.allowed_brokers || existing?.allowed_brokers || ['OPENALGO', 'UPSTOX', 'ZERODHA', 'DHAN', 'ANGELONE'],
+            allowed_strategies: row.allowed_strategies || existing?.allowed_strategies || ['NSE_EMA_MOMENTUM', 'NSE_ORB_VWAP_ALPHA', 'NSE_FVG_INSTITUTIONAL', 'NSE_OPT_REGIME_SPREAD'],
+            allowed_timeframes: row.allowed_timeframes || existing?.allowed_timeframes || ['1m', '3m', '5m', '15m', '30m', '1h', '1d', '1wk'],
             commission_rate: row.commission_rate ?? existing?.commission_rate ?? 20,
           });
         }
@@ -181,9 +201,9 @@ export async function getAllAccessTokens(): Promise<AccessToken[]> {
             expires_at: m.expires_at ?? existing?.expires_at ?? null,
             created_at: m.created_at || existing?.created_at || row.timestamp,
             created_by: m.created_by || existing?.created_by || 'ADMIN',
-            allowed_brokers: m.allowed_brokers || existing?.allowed_brokers || ['DELTA', 'DHAN', 'MT5'],
-            allowed_strategies: m.allowed_strategies || existing?.allowed_strategies || ['Strategy B', 'Strategy C', 'Strategy A'],
-            allowed_timeframes: m.allowed_timeframes || existing?.allowed_timeframes || ['1m', '3m', '5m', '10m', '15m', '1h'],
+            allowed_brokers: m.allowed_brokers || existing?.allowed_brokers || ['OPENALGO', 'UPSTOX', 'ZERODHA', 'DHAN', 'ANGELONE'],
+            allowed_strategies: m.allowed_strategies || existing?.allowed_strategies || ['NSE_EMA_MOMENTUM', 'NSE_ORB_VWAP_ALPHA', 'NSE_FVG_INSTITUTIONAL', 'NSE_OPT_REGIME_SPREAD'],
+            allowed_timeframes: m.allowed_timeframes || existing?.allowed_timeframes || ['1m', '3m', '5m', '15m', '30m', '1h', '1d', '1wk'],
             commission_rate: m.commission_rate ?? existing?.commission_rate ?? 20,
           });
         }
@@ -222,10 +242,15 @@ export async function createAccessToken(
   max_uses: number = 10,
   expires_in_days?: number,
   created_by?: string,
-  allowed_brokers: ('DELTA' | 'DHAN' | 'MT5')[] = ['DELTA', 'DHAN', 'MT5'],
-  allowed_strategies: ('Strategy B' | 'Strategy C' | 'Strategy A')[] = ['Strategy B', 'Strategy C', 'Strategy A'],
+  allowed_brokers: AccessToken['allowed_brokers'] = ['OPENALGO', 'UPSTOX', 'ZERODHA', 'DHAN', 'ANGELONE'],
+  allowed_strategies: AccessToken['allowed_strategies'] = [
+    'NSE_EMA_MOMENTUM',
+    'NSE_ORB_VWAP_ALPHA',
+    'NSE_FVG_INSTITUTIONAL',
+    'NSE_OPT_REGIME_SPREAD',
+  ],
   commission_rate: number = 20,
-  allowed_timeframes: ('1m' | '3m' | '5m' | '10m' | '15m' | '1h')[] = ['1m', '3m', '5m', '10m', '15m', '1h'],
+  allowed_timeframes: AccessToken['allowed_timeframes'] = ['1m', '3m', '5m', '15m', '30m', '1h', '1d', '1wk'],
   plan_tier: 'BASIC' | 'PRO' | 'PREMIUM' | 'INSTITUTIONAL' = 'PRO'
 ): Promise<{ success: boolean; token?: AccessToken; error?: string }> {
   const cleanCode = code.trim().toUpperCase();
@@ -257,9 +282,18 @@ export async function createAccessToken(
     expires_at: expiresAt,
     created_at: new Date().toISOString(),
     created_by: created_by || 'ADMIN',
-    allowed_brokers: allowed_brokers && allowed_brokers.length > 0 ? allowed_brokers : ['DELTA', 'DHAN', 'MT5'],
-    allowed_strategies: allowed_strategies && allowed_strategies.length > 0 ? allowed_strategies : ['Strategy B', 'Strategy C', 'Strategy A'],
-    allowed_timeframes: allowed_timeframes && allowed_timeframes.length > 0 ? allowed_timeframes : ['1m', '3m', '5m', '10m', '15m', '1h'],
+    allowed_brokers:
+      allowed_brokers && allowed_brokers.length > 0
+        ? allowed_brokers
+        : ['OPENALGO', 'UPSTOX', 'ZERODHA', 'DHAN', 'ANGELONE'],
+    allowed_strategies:
+      allowed_strategies && allowed_strategies.length > 0
+        ? allowed_strategies
+        : ['NSE_EMA_MOMENTUM', 'NSE_ORB_VWAP_ALPHA', 'NSE_FVG_INSTITUTIONAL', 'NSE_OPT_REGIME_SPREAD'],
+    allowed_timeframes:
+      allowed_timeframes && allowed_timeframes.length > 0
+        ? allowed_timeframes
+        : ['1m', '3m', '5m', '15m', '30m', '1h', '1d', '1wk'],
     commission_rate: validCommission,
     plan_tier: plan_tier || 'PRO',
   };

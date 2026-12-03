@@ -32,6 +32,7 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { useModal } from '@/context/ModalContext';
+import { NseBacktestPanel } from '@/components/india/NseBacktestPanel';
 
 interface TokenItem {
   id: string;
@@ -42,9 +43,9 @@ interface TokenItem {
   used_count: number;
   expires_at: string | null;
   created_at: string;
-  allowed_brokers?: ('DELTA' | 'DHAN' | 'MT5')[];
-  allowed_strategies?: ('Strategy B' | 'Strategy C' | 'Strategy A')[];
-  allowed_timeframes?: ('1m' | '3m' | '5m' | '10m' | '15m' | '1h')[];
+  allowed_brokers?: ('OPENALGO' | 'UPSTOX' | 'ZERODHA' | 'DHAN' | 'ANGELONE')[];
+  allowed_strategies?: ('NSE_EMA_MOMENTUM' | 'NSE_ORB_VWAP_ALPHA' | 'NSE_FVG_INSTITUTIONAL' | 'NSE_OPT_REGIME_SPREAD')[];
+  allowed_timeframes?: ('1m' | '3m' | '5m' | '15m' | '30m' | '1h' | '1d' | '1wk')[];
   commission_rate?: number;
   plan_tier?: 'BASIC' | 'PRO' | 'PREMIUM' | 'INSTITUTIONAL';
 }
@@ -111,38 +112,31 @@ export default function AdminPage() {
   const [savingRateUserId, setSavingRateUserId] = useState<string | null>(null);
   const [rateInputs, setRateInputs] = useState<Record<string, number>>({});
 
-  // Real Market Backtest State (Admin Exclusive)
-  const [btStrategy, setBtStrategy] = useState<'Strategy A' | 'Strategy B' | 'Strategy C'>('Strategy C');
-  const [btSymbol, setBtSymbol] = useState('BTCUSD');
-  const [btTimeframe, setBtTimeframe] = useState<'1m' | '5m' | '15m' | '1h'>('1m');
-  const [btDays, setBtDays] = useState(7);
-  const [btCapital, setBtCapital] = useState(100000);
-  const [btRiskPct, setBtRiskPct] = useState(5);
-  const [btLeverage, setBtLeverage] = useState(10);
-  const [btTrailing, setBtTrailing] = useState(true);
-  const [runningBacktest, setRunningBacktest] = useState(false);
-  const [backtestResult, setBacktestResult] = useState<any | null>(null);
-  const [backtestError, setBacktestError] = useState<string | null>(null);
-
   // New Token Form State with Granular Permissions
   const [newTokenCode, setNewTokenCode] = useState('');
   const [newTokenLabel, setNewTokenLabel] = useState('');
   const [maxUses, setMaxUses] = useState(10);
   const [expiryDays, setExpiryDays] = useState(30);
-  const [allowedTimeframes, setAllowedTimeframes] = useState<('1m' | '3m' | '5m' | '10m' | '15m' | '1h')[]>([
+  const [allowedTimeframes, setAllowedTimeframes] = useState<('1m' | '3m' | '5m' | '15m' | '30m' | '1h' | '1d' | '1wk')[]>([
     '1m',
     '3m',
     '5m',
-    '10m',
     '15m',
+    '30m',
     '1h',
+    '1d',
+    '1wk',
   ]);
-  const [allowedBrokers, setAllowedBrokers] = useState<('DELTA' | 'DHAN' | 'MT5')[]>(['DELTA', 'DHAN', 'MT5']);
-  const [allowedStrategies, setAllowedStrategies] = useState<('Strategy B' | 'Strategy C' | 'Strategy A')[]>([
-    'Strategy B',
-    'Strategy C',
-    'Strategy A',
+  const [allowedBrokers, setAllowedBrokers] = useState<('OPENALGO' | 'UPSTOX' | 'ZERODHA' | 'DHAN' | 'ANGELONE')[]>([
+    'OPENALGO',
+    'UPSTOX',
+    'ZERODHA',
+    'DHAN',
+    'ANGELONE',
   ]);
+  const [allowedStrategies, setAllowedStrategies] = useState<
+    ('NSE_EMA_MOMENTUM' | 'NSE_ORB_VWAP_ALPHA' | 'NSE_FVG_INSTITUTIONAL' | 'NSE_OPT_REGIME_SPREAD')[]
+  >(['NSE_EMA_MOMENTUM', 'NSE_ORB_VWAP_ALPHA', 'NSE_FVG_INSTITUTIONAL', 'NSE_OPT_REGIME_SPREAD']);
   const [tokenCommissionRate, setTokenCommissionRate] = useState<number>(20);
   const [planTier, setPlanTier] = useState<'BASIC' | 'PRO' | 'PREMIUM' | 'INSTITUTIONAL'>('PRO');
   const [creatingToken, setCreatingToken] = useState(false);
@@ -525,50 +519,6 @@ export default function AdminPage() {
     document.body.removeChild(link);
   };
 
-  const handleRunBacktest = async (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
-    setRunningBacktest(true);
-    setBacktestError(null);
-
-    try {
-      const capitalToUse = Math.max(100, Number(btCapital) || 100000);
-      const res = await fetch('/api/admin/backtest', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...getAdminAuthHeaders(),
-        },
-        body: JSON.stringify({
-          strategy: btStrategy,
-          symbol: btSymbol,
-          timeframe: btTimeframe,
-          days: btDays,
-          initialCapital: capitalToUse,
-          perTradeRiskPct: btRiskPct,
-          leverage: btLeverage,
-          trailingEnabled: btTrailing,
-          adminEmail,
-        }),
-      });
-
-      if (res.status === 401) {
-        handleAdminLogout();
-        return;
-      }
-
-      const data = await res.json();
-      if (data.success && data.results) {
-        setBacktestResult(data.results);
-      } else {
-        setBacktestError(data.error || 'Backtest failed to execute');
-      }
-    } catch (err: any) {
-      setBacktestError(err.message || 'Network error running backtest');
-    } finally {
-      setRunningBacktest(false);
-    }
-  };
-
   // 0. Security Verification State
   if (checkingAuth) {
     return (
@@ -810,9 +760,11 @@ export default function AdminPage() {
                   <span className="text-[11px] font-bold text-slate-300 block">Allowed Brokers (Client License)</span>
                   <div className="flex items-center gap-1.5 flex-wrap">
                     {[
-                      { id: 'DELTA' as const, label: 'Delta (Crypto)', color: 'text-cyan-400 border-cyan-500/40 bg-cyan-500/10' },
-                      { id: 'DHAN' as const, label: 'Dhan (NSE F&O)', color: 'text-amber-400 border-amber-500/40 bg-amber-500/10' },
-                      { id: 'MT5' as const, label: 'MT5 (Forex)', color: 'text-purple-400 border-purple-500/40 bg-purple-500/10' },
+                      { id: 'OPENALGO' as const, label: 'OpenAlgo', color: 'text-cyan-400 border-cyan-500/40 bg-cyan-500/10' },
+                      { id: 'UPSTOX' as const, label: 'Upstox', color: 'text-emerald-400 border-emerald-500/40 bg-emerald-500/10' },
+                      { id: 'ZERODHA' as const, label: 'Zerodha', color: 'text-blue-400 border-blue-500/40 bg-blue-500/10' },
+                      { id: 'DHAN' as const, label: 'DhanHQ', color: 'text-amber-400 border-amber-500/40 bg-amber-500/10' },
+                      { id: 'ANGELONE' as const, label: 'AngelOne', color: 'text-purple-400 border-purple-500/40 bg-purple-500/10' },
                     ].map((b) => {
                       const isSel = allowedBrokers.includes(b.id);
                       return (
@@ -842,9 +794,10 @@ export default function AdminPage() {
                   <span className="text-[11px] font-bold text-slate-300 block">Allowed Strategies</span>
                   <div className="flex items-center gap-1.5 flex-wrap">
                     {[
-                      { id: 'Strategy B' as const, label: 'Strategy B (Phantom AI)' },
-                      { id: 'Strategy C' as const, label: 'Strategy C (NY FVG Trend)' },
-                      { id: 'Strategy A' as const, label: 'Strategy A (Momentum)' },
+                      { id: 'NSE_EMA_MOMENTUM' as const, label: 'EMA Momentum' },
+                      { id: 'NSE_ORB_VWAP_ALPHA' as const, label: 'ORB VWAP' },
+                      { id: 'NSE_FVG_INSTITUTIONAL' as const, label: 'FVG Smart Money' },
+                      { id: 'NSE_OPT_REGIME_SPREAD' as const, label: 'Option Spread' },
                     ].map((st) => {
                       const isSel = allowedStrategies.includes(st.id);
                       return (
@@ -873,7 +826,7 @@ export default function AdminPage() {
                 <div className="space-y-1.5 p-3 rounded-xl bg-slate-950/60 border border-slate-800">
                   <span className="text-[11px] font-bold text-slate-300 block">Allowed Timeframes</span>
                   <div className="flex items-center gap-1.5 flex-wrap">
-                    {(['1m', '3m', '5m', '10m', '15m', '1h'] as const).map((tf) => {
+                    {(['1m', '3m', '5m', '15m', '30m', '1h', '1d', '1wk'] as const).map((tf) => {
                       const isSel = allowedTimeframes.includes(tf);
                       return (
                         <button
@@ -990,14 +943,18 @@ export default function AdminPage() {
                       <td className="py-3.5 px-4 font-sans text-slate-300 font-medium">{t.label}</td>
                       <td className="py-3.5 px-4">
                         <div className="flex items-center gap-1 flex-wrap">
-                          {(t.allowed_brokers || ['DELTA', 'DHAN', 'MT5']).map((b) => (
+                          {(t.allowed_brokers || ['OPENALGO', 'UPSTOX', 'ZERODHA', 'DHAN', 'ANGELONE']).map((b) => (
                             <span
                               key={b}
                               className={`px-1.5 py-0.5 rounded text-[9px] font-bold border ${
-                                b === 'DELTA'
+                                b === 'OPENALGO'
                                   ? 'text-cyan-300 border-cyan-500/30 bg-cyan-500/10'
                                   : b === 'DHAN'
                                   ? 'text-amber-300 border-amber-500/30 bg-amber-500/10'
+                                  : b === 'UPSTOX'
+                                  ? 'text-emerald-300 border-emerald-500/30 bg-emerald-500/10'
+                                  : b === 'ZERODHA'
+                                  ? 'text-blue-300 border-blue-500/30 bg-blue-500/10'
                                   : 'text-purple-300 border-purple-500/30 bg-purple-500/10'
                               }`}
                             >
@@ -1008,9 +965,9 @@ export default function AdminPage() {
                       </td>
                       <td className="py-3.5 px-4">
                         <div className="flex items-center gap-1 flex-wrap">
-                          {(t.allowed_strategies || ['Strategy B', 'Strategy C', 'Strategy A']).map((st) => (
+                          {(t.allowed_strategies || ['NSE_EMA_MOMENTUM', 'NSE_ORB_VWAP_ALPHA', 'NSE_FVG_INSTITUTIONAL', 'NSE_OPT_REGIME_SPREAD']).map((st) => (
                             <span key={st} className="px-1.5 py-0.5 rounded text-[9px] font-bold text-emerald-400 bg-emerald-500/10 border border-emerald-500/20">
-                              {st === 'Strategy B' ? 'Strat B' : st === 'Strategy C' ? 'Strat C' : 'Strat A'}
+                              {st.replace('NSE_', '')}
                             </span>
                           ))}
                         </div>
@@ -1329,459 +1286,12 @@ export default function AdminPage() {
 
       {/* TAB 3: REAL MARKET DATA BACKTESTING (ADMIN EXCLUSIVE) */}
       {activeTab === 'BACKTEST' && (
-        <div className="space-y-6">
-          {/* Backtest Configuration Card */}
-          <div className="p-6 rounded-2xl bg-slate-900 border border-slate-800 space-y-6 shadow-xl">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-800">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-emerald-500 to-cyan-500 flex items-center justify-center text-slate-950 font-bold shadow-lg shadow-emerald-500/20">
-                  <TrendingUp className="w-5 h-5" />
-                </div>
-                <div>
-                  <h2 className="text-lg font-bold text-white flex items-center gap-2">
-                    Real Market Data Backtesting Engine
-                  </h2>
-                  <p className="text-xs text-slate-400">
-                    Simulate Strategy A, Strategy B (Phantom SMC), or Strategy C (NY FVG Trend Bot) on 100% real historical candles.
-                  </p>
-                </div>
-              </div>
-
-              <span className="px-3 py-1 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 font-bold text-xs flex items-center gap-1.5 self-start sm:self-auto">
-                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-                Direct Live Feed
-              </span>
-            </div>
-
-            <form onSubmit={handleRunBacktest} noValidate className="space-y-5">
-              {/* Step 1: Select Strategy */}
-              <div className="space-y-2">
-                <div className="flex items-center gap-2">
-                  <span className="w-5 h-5 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 flex items-center justify-center text-[10px] font-bold">1</span>
-                  <label className="text-xs font-bold text-slate-200">Select Strategy</label>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                  {[
-                    { id: 'Strategy C' as const, label: 'Strategy C', desc: '⚡ NY FVG Trend Bot (Killzone • 20/50/200 EMA • ADX • 1:3 RR)' },
-                    { id: 'Strategy B' as const, label: 'Strategy B', desc: '⚡ Phantom AI (SMC + ICT Scalper: BOS • OB • FVG • 1:4 RR)' },
-                    { id: 'Strategy A' as const, label: 'Strategy A', desc: 'Slot A: Trend Momentum Breakout' },
-                  ].map((st) => (
-                    <button
-                      key={st.id}
-                      type="button"
-                      onClick={() => setBtStrategy(st.id)}
-                      className={`p-3 rounded-xl text-left border transition-all ${
-                        btStrategy === st.id
-                          ? 'bg-emerald-500/20 border-emerald-500 text-emerald-300 shadow-lg shadow-emerald-500/20'
-                          : 'bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-700'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className="font-bold text-sm text-white">{st.label}</span>
-                        {btStrategy === st.id && <Check className="w-4 h-4 text-emerald-400 stroke-[3]" />}
-                      </div>
-                      <p className="text-[11px] text-slate-400 mt-1">{st.desc}</p>
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Step 2: Select Timeframe */}
-              <div className="space-y-2">
-                <div className="flex items-center gap-2">
-                  <span className="w-5 h-5 rounded-full bg-cyan-500/20 text-cyan-400 border border-cyan-500/30 flex items-center justify-center text-[10px] font-bold">2</span>
-                  <label className="text-xs font-bold text-slate-200">Select Time Frame</label>
-                </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                  {[
-                    { tf: '1m' as const, label: '1 Minute (1m)', tag: 'cTrader Native (5m HTF)' },
-                    { tf: '5m' as const, label: '5 Minute (5m)', tag: 'Intraday Core Scalp' },
-                    { tf: '15m' as const, label: '15 Minute (15m)', tag: 'Swing Momentum' },
-                    { tf: '1h' as const, label: '1 Hour (1h)', tag: 'Higher Trend' },
-                  ].map((t) => (
-                    <button
-                      key={t.tf}
-                      type="button"
-                      onClick={() => setBtTimeframe(t.tf)}
-                      className={`p-3 rounded-xl text-center border font-bold text-xs transition-all flex flex-col items-center justify-center gap-1 ${
-                        btTimeframe === t.tf
-                          ? 'bg-cyan-500/20 border-cyan-500 text-cyan-300 shadow-lg shadow-cyan-500/20'
-                          : 'bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-700'
-                      }`}
-                    >
-                      <span className="font-mono text-sm text-white">{t.label}</span>
-                      <span className="text-[10px] text-cyan-400">{t.tag}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Step 3: Select Pairs */}
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <span className="w-5 h-5 rounded-full bg-amber-500/20 text-amber-400 border border-amber-500/30 flex items-center justify-center text-[10px] font-bold">3</span>
-                    <label className="text-xs font-bold text-slate-200">Select Pair / Index / Forex</label>
-                  </div>
-                  <span className="text-xs text-amber-400 font-mono font-bold">Active: {btSymbol}</span>
-                </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                  {[
-                    { id: 'BTCUSD', name: 'Bitcoin', tag: 'BTC / USD' },
-                    { id: 'ETHUSD', name: 'Ethereum', tag: 'ETH / USD' },
-                    { id: 'SOLUSD', name: 'Solana', tag: 'SOL / USD' },
-                    { id: 'XRPUSD', name: 'Ripple', tag: 'XRP / USD' },
-                    { id: 'NAS100', name: 'Nasdaq 100 Futures', tag: 'NAS100' },
-                    { id: 'US30', name: 'Dow Jones Futures', tag: 'US30' },
-                    { id: 'XAUUSD', name: 'Gold Futures', tag: 'XAU / USD' },
-                    { id: 'EURUSD', name: 'Euro / Dollar', tag: 'EUR / USD' },
-                  ].map((coin) => (
-                    <button
-                      key={coin.id}
-                      type="button"
-                      onClick={() => setBtSymbol(coin.id)}
-                      className={`p-3 rounded-xl border text-center transition-all flex flex-col items-center justify-center gap-1 ${
-                        btSymbol === coin.id
-                          ? 'bg-amber-500/20 border-amber-500 text-amber-300 shadow-lg shadow-amber-500/20'
-                          : 'bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-700'
-                      }`}
-                    >
-                      <span className="font-mono text-sm font-bold text-white">{coin.tag}</span>
-                      <span className="text-[10px] text-slate-400">{coin.name}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Lookback Period */}
-              <div className="space-y-2 pt-1">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-semibold text-slate-300">Lookback Window</label>
-                  <span className="text-xs text-slate-400 font-mono">Simulating over past {btDays} Days Real Feeds</span>
-                </div>
-                <div className="grid grid-cols-4 gap-2">
-                  {[3, 7, 14, 30].map((d) => (
-                    <button
-                      key={d}
-                      type="button"
-                      onClick={() => setBtDays(d)}
-                      className={`py-2 rounded-xl text-xs font-mono font-bold border transition-all ${
-                        btDays === d
-                          ? 'bg-slate-200 text-slate-950 border-white font-black shadow-md'
-                          : 'bg-slate-950 text-slate-400 border-slate-800 hover:border-slate-700'
-                      }`}
-                    >
-                      {d} Days
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Step 4: Capital & Risk Management */}
-              <div className="space-y-4 pt-1 p-4 rounded-xl bg-slate-950/70 border border-slate-800">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <span className="w-5 h-5 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 flex items-center justify-center text-[10px] font-bold">4</span>
-                    <label className="text-xs font-bold text-slate-200">Capital & Risk Management</label>
-                  </div>
-                  <span className="text-[11px] text-emerald-400 font-mono font-bold">
-                    Risk per trade: ₹{((btCapital * btRiskPct) / 100).toLocaleString('en-IN', { maximumFractionDigits: 0 })} ({btRiskPct}%)
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  {/* Initial Capital Amount */}
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between">
-                      <label className="text-[11px] font-semibold text-slate-300">
-                        Initial Capital / Balance (₹ INR)
-                      </label>
-                      <span className="text-[10px] text-slate-400 font-mono">
-                        ₹{btCapital.toLocaleString('en-IN')}
-                      </span>
-                    </div>
-                    <div className="relative">
-                      <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 font-bold text-xs">₹</span>
-                      <input
-                        type="text"
-                        inputMode="numeric"
-                        value={btCapital > 0 ? btCapital.toString() : ''}
-                        onChange={(e) => {
-                          const cleanVal = e.target.value.replace(/[^0-9]/g, '');
-                          setBtCapital(cleanVal ? Number(cleanVal) : 0);
-                        }}
-                        className="w-full pl-8 pr-3.5 py-2 rounded-xl bg-slate-900 border border-slate-800 text-white font-mono text-xs focus:outline-none focus:border-emerald-500"
-                        placeholder="100000"
-                      />
-                    </div>
-                    {/* Quick Presets */}
-                    <div className="flex items-center gap-1.5 pt-1 flex-wrap">
-                      {[
-                        { label: '₹25K', val: 25000 },
-                        { label: '₹50K', val: 50000 },
-                        { label: '₹1 Lakh', val: 100000 },
-                        { label: '₹2.5 Lakh', val: 250000 },
-                        { label: '₹5 Lakh', val: 500000 },
-                      ].map((preset) => (
-                        <button
-                          key={preset.val}
-                          type="button"
-                          onClick={() => setBtCapital(preset.val)}
-                          className={`px-2 py-1 rounded-lg text-[10px] font-mono font-bold border transition-all ${
-                            btCapital === preset.val
-                              ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500'
-                              : 'bg-slate-900 text-slate-400 border-slate-800 hover:border-slate-700'
-                          }`}
-                        >
-                          {preset.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Risk per Trade (%) */}
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between">
-                      <label className="text-[11px] font-semibold text-slate-300">
-                        Risk per Trade (%)
-                      </label>
-                      <span className="text-[10px] text-cyan-400 font-mono font-bold">
-                        {btRiskPct}% of capital
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-4 gap-1.5">
-                      {[1, 2, 3, 5].map((pct) => (
-                        <button
-                          key={pct}
-                          type="button"
-                          onClick={() => setBtRiskPct(pct)}
-                          className={`py-2 rounded-xl text-xs font-mono font-bold border text-center transition-all ${
-                            btRiskPct === pct
-                              ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500 font-black'
-                              : 'bg-slate-900 text-slate-400 border-slate-800 hover:border-slate-700'
-                          }`}
-                        >
-                          {pct}%
-                        </button>
-                      ))}
-                    </div>
-                    <p className="text-[10px] text-slate-400 leading-tight pt-1">
-                      Dynamic sizing: Quantity is automatically calculated based on exact Stop Loss distance.
-                    </p>
-                  </div>
-
-                  {/* Leverage Selector */}
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between">
-                      <label className="text-[11px] font-semibold text-slate-300">
-                        Backtest Leverage
-                      </label>
-                      <span className="text-[10px] text-amber-400 font-mono font-bold">
-                        {btLeverage}x margin
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-5 gap-1.5">
-                      {[1, 5, 10, 20, 50].map((lev) => (
-                        <button
-                          key={lev}
-                          type="button"
-                          onClick={() => setBtLeverage(lev)}
-                          className={`py-2 rounded-xl text-xs font-mono font-bold border text-center transition-all ${
-                            btLeverage === lev
-                              ? 'bg-amber-500/20 text-amber-300 border-amber-500 font-black'
-                              : 'bg-slate-900 text-slate-400 border-slate-800 hover:border-slate-700'
-                          }`}
-                        >
-                          {lev}x
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Action Button: One-Click Instant Backtest */}
-              <button
-                type="submit"
-                disabled={runningBacktest}
-                className="w-full py-4 rounded-xl bg-gradient-to-r from-emerald-500 via-cyan-500 to-emerald-500 hover:from-emerald-400 hover:to-cyan-400 text-slate-950 font-black text-sm transition-all shadow-xl shadow-emerald-500/25 flex items-center justify-center gap-2 disabled:opacity-50 active:scale-[0.99]"
-              >
-                {runningBacktest ? (
-                  <>
-                    <RefreshCw className="w-5 h-5 animate-spin text-slate-950" />
-                    <span>Evaluating {btStrategy} on {btSymbol} ({btTimeframe})...</span>
-                  </>
-                ) : (
-                  <>
-                    <Play className="w-5 h-5 fill-slate-950" />
-                    <span>Run Backtest: {btStrategy} • {btTimeframe} • {btSymbol} ({btDays} Days)</span>
-                  </>
-                )}
-              </button>
-            </form>
-
-            {backtestError && (
-              <div className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
-                <span>{backtestError}</span>
-              </div>
-            )}
-          </div>
-
-          {/* Backtest Results Display */}
-          {backtestResult && (
-            <div className="space-y-6">
-              {/* Feed Header */}
-              <div className="p-4 rounded-xl bg-slate-900 border border-emerald-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-                <div className="flex items-center gap-2">
-                  <Check className="w-4 h-4 text-emerald-400" />
-                  <span className="font-semibold text-white">
-                    {backtestResult.strategy || 'Strategy C'} Verified on {backtestResult.totalCandles} Real {backtestResult.timeframe || '5m'} Candles
-                  </span>
-                  <span className="text-slate-400">({backtestResult.dataSource})</span>
-                </div>
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="text-cyan-400 font-mono font-bold bg-cyan-500/10 px-2.5 py-1 rounded-lg border border-cyan-500/20">
-                    Capital: ₹{backtestResult.initialCapital.toLocaleString('en-IN')} → ₹{backtestResult.finalCapital.toLocaleString('en-IN')}
-                  </span>
-                  <span className="text-emerald-400 font-mono font-bold bg-emerald-500/10 px-2.5 py-1 rounded-lg border border-emerald-500/20">
-                    {backtestResult.days} Days • {backtestResult.symbol} • {backtestResult.timeframe || '5m'}
-                  </span>
-                </div>
-              </div>
-
-              {/* 4 KPI Cards */}
-              <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-                {/* Net P&L */}
-                <div className="p-5 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">
-                  <span className="text-xs text-slate-400 font-semibold uppercase">Net Realized P&L</span>
-                  <div className={`text-2xl font-black font-mono ${
-                    backtestResult.netPnl >= 0 ? 'text-emerald-400' : 'text-rose-400'
-                  }`}>
-                    {backtestResult.netPnl >= 0 ? '+' : ''}₹{backtestResult.netPnl.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                  </div>
-                  <span className={`text-xs font-bold font-mono ${
-                    backtestResult.returnPct >= 0 ? 'text-emerald-400' : 'text-rose-400'
-                  }`}>
-                    {backtestResult.returnPct >= 0 ? '+' : ''}{backtestResult.returnPct}% Return
-                  </span>
-                </div>
-
-                {/* Win Rate */}
-                <div className="p-5 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">
-                  <span className="text-xs text-slate-400 font-semibold uppercase">Win Rate</span>
-                  <div className="text-2xl font-black font-mono text-cyan-400">
-                    {backtestResult.winRatePct}%
-                  </div>
-                  <span className="text-xs text-slate-400 font-mono">
-                    {backtestResult.winningTrades} Wins / {backtestResult.losingTrades} Losses
-                  </span>
-                </div>
-
-                {/* Profit Factor */}
-                <div className="p-5 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">
-                  <span className="text-xs text-slate-400 font-semibold uppercase">Profit Factor</span>
-                  <div className="text-2xl font-black font-mono text-amber-400">
-                    {backtestResult.profitFactor}x
-                  </div>
-                  <span className="text-xs text-slate-400 font-mono">
-                    Gross Win/Loss Ratio
-                  </span>
-                </div>
-
-                {/* Max Drawdown */}
-                <div className="p-5 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">
-                  <span className="text-xs text-slate-400 font-semibold uppercase">Max Drawdown</span>
-                  <div className="text-2xl font-black font-mono text-rose-400">
-                    {backtestResult.maxDrawdownPct}%
-                  </div>
-                  <span className="text-xs text-slate-400 font-mono">
-                    Strict Capital Preservation
-                  </span>
-                </div>
-              </div>
-
-              {/* Trade Log Table */}
-              <div className="p-6 rounded-2xl bg-slate-900 border border-slate-800 space-y-4 shadow-xl">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-base font-bold text-white flex items-center gap-2">
-                    <BarChart3 className="w-5 h-5 text-emerald-400" />
-                    Simulated Trades History ({backtestResult.totalTrades} Trades)
-                  </h3>
-                  <span className="text-xs text-slate-400 font-mono">
-                    Final Capital: ₹{backtestResult.finalCapital.toLocaleString('en-IN')}
-                  </span>
-                </div>
-
-                {backtestResult.trades.length === 0 ? (
-                  <p className="text-xs text-slate-400 py-6 text-center">
-                    No trade signals triggered during this lookback window for {btStrategy}.
-                  </p>
-                ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left text-sm text-slate-300">
-                      <thead className="text-xs uppercase bg-slate-950/60 text-slate-400 border-b border-slate-800">
-                        <tr>
-                          <th className="py-3 px-3">Trade</th>
-                          <th className="py-3 px-3">Setup Name</th>
-                          <th className="py-3 px-3">Side</th>
-                          <th className="py-3 px-3">Entry &rarr; Exit</th>
-                          <th className="py-3 px-3">SL &bull; TP</th>
-                          <th className="py-3 px-3">Reason</th>
-                          <th className="py-3 px-3 text-right">P&L (INR)</th>
-                          <th className="py-3 px-3 text-center">Result</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-800 font-mono text-xs">
-                        {backtestResult.trades.map((tr: any) => (
-                          <tr key={tr.id} className="hover:bg-slate-800/40 transition-colors">
-                            <td className="py-3 px-3 font-bold text-white">
-                              {tr.id}
-                              <span className="block text-[10px] text-slate-500 font-normal">{tr.entryTime}</span>
-                            </td>
-                            <td className="py-3 px-3 font-sans text-xs text-slate-200">
-                              {tr.setupName}
-                            </td>
-                            <td className="py-3 px-3">
-                              <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                                tr.side === 'BUY' ? 'bg-emerald-500/20 text-emerald-400' : 'bg-rose-500/20 text-rose-400'
-                              }`}>
-                                {tr.side}
-                              </span>
-                            </td>
-                            <td className="py-3 px-3 text-slate-300">
-                              {tr.entryPrice} &rarr; {tr.exitPrice}
-                            </td>
-                            <td className="py-3 px-3 text-slate-400 text-[11px]">
-                              SL: {tr.stopLoss} | TP: {tr.takeProfit}
-                            </td>
-                            <td className="py-3 px-3 text-slate-400 text-[11px]">
-                              {tr.exitReason}
-                            </td>
-                            <td className={`py-3 px-3 text-right font-bold ${
-                              tr.pnl >= 0 ? 'text-emerald-400' : 'text-rose-400'
-                            }`}>
-                              {tr.pnl >= 0 ? '+' : ''}₹{tr.pnl.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                            </td>
-                            <td className="py-3 px-3 text-center">
-                              <span className={`px-2 py-0.5 rounded text-[10px] font-black ${
-                                tr.result === 'WIN'
-                                  ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
-                                  : 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
-                              }`}>
-                                {tr.result}
-                              </span>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
-        </div>
+        <NseBacktestPanel
+          defaultSymbol="NIFTY"
+          planTier="INSTITUTIONAL"
+          initialResult={null}
+          adminHeaders={getAdminAuthHeaders()}
+        />
       )}
     </div>
   );
